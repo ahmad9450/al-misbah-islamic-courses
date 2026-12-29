@@ -1,7 +1,7 @@
 import {createOwnerAuth,ensureAuthIndexes} from './auth';
 import {MongoClient, MongoServerError, type Db, type Collection} from 'mongodb';
 import {neon} from '@neondatabase/serverless';
-import {PHOTO_LIMIT,MAX_STORAGE,statuses,defaults,validatedSettings,normalizePhone,validPhone,idPattern,type Status,type SiteSettings,type Finance,feeAt,received} from './shared';
+import {PHOTO_LIMIT,MAX_STORAGE,statuses,defaults,validatedSettings,normalizePhone,validPhone,idPattern,type Status,type SiteSettings,type Finance,feeAt,received,regularPrice,savingsFor} from './shared';
 interface Env {ASSETS:Fetcher;MONGODB_URI?:string;DATABASE_URL?:string;ADMIN_EMAIL?:string;ADMIN_PASSWORD?:string;SESSION_SECRET?:string}
 type Student=Finance&{_id:string;student:string;age:string;guardian:string;mobile:string;city:string;education:string;language:string;batch:string;email:string;consent:boolean;guardianConsent:boolean;privacyVersion?:string;status:Status;createdAt:Date;updatedAt:Date};
 type SettingDoc={_id:string;value:SiteSettings};
@@ -59,18 +59,19 @@ async function register(req:Request,db:Db,env:Env){
  const language=textField(f,'language'),batch=textField(f,'batch');
  if(!['Urdu','Hindi','English'].includes(language)||!['Afternoon','Night','Both','Either'].includes(batch))throw new ApiError(400,'Invalid selection');
  const id=crypto.randomUUID(),now=new Date();const doc:Student={_id:id,student:textField(f,'student'),age,guardian:age==='Under 18'?textField(f,'guardian'):'',mobile,city:textField(f,'city'),education:textField(f,'education'),language,batch,email,consent,guardianConsent,privacyVersion:'2026-12-29-v2',fee:feeAt(site,now,batch),discount:0,receipts:[],status:'pending',createdAt:now,updatedAt:now};
+ const confirmation={id,status:'pending',batch,fee:doc.fee!,regularFee:regularPrice(batch),savings:savingsFor(batch,doc.fee!)};
  let sql:ReturnType<typeof pg>;try{sql=await ensurePhotos(env)}catch(e){console.error('Neon photo storage initialization failed',{kind:e instanceof Error?e.name:'unknown'});throw new ApiError(503,'Photo storage is temporarily unavailable. Please retry.')}
  const result=await sql`INSERT INTO student_photos(student_id,mime,bytes,size_bytes) SELECT ${id}::uuid,'image/jpeg',decode(${photoBytes(a)},'hex'),${a.length} WHERE (SELECT COALESCE(sum(size_bytes),0) FROM student_photos)+${a.length} <= ${MAX_STORAGE} RETURNING student_id`;
  if(result.length!==1)throw new ApiError(507,'Photo storage is full. Contact Al Misbah.');
- try{await students(db).insertOne(doc)}catch(e){try{const existing=await students(db).findOne({_id:id});if(existing)return json({id,status:'pending'},201);await sql`DELETE FROM student_photos WHERE student_id=${id}::uuid`}catch{}throw e}
- console.info('Admission saved successfully');return json({id,status:'pending'},201);
+ try{await students(db).insertOne(doc)}catch(e){try{const existing=await students(db).findOne({_id:id});if(existing)return json(confirmation,201);await sql`DELETE FROM student_photos WHERE student_id=${id}::uuid`}catch{}throw e}
+ console.info('Admission saved successfully');return json(confirmation,201);
 }
 async function api(req:Request,env:Env){
  const url=new URL(req.url),path=url.pathname,method=req.method;
  if(method!=='GET'&&req.headers.get('Origin')!==url.origin)throw new ApiError(403,'Invalid request origin');
  env=normalizeEnv(env);
  const issues=configIssues(env),ready=issues.length===0;
- if(path==='/api/health'&&method==='GET')return json({ready,issues,auth:'better-auth',authIndexRevision:2,dashboardVersion:22,pricingRevision:2});
+ if(path==='/api/health'&&method==='GET')return json({ready,issues,auth:'better-auth',authIndexRevision:2,dashboardVersion:22,pricingRevision:2,successRevision:1});
  if(path.startsWith('/api/auth/'))throw new ApiError(404,'Not found');
  if(path.startsWith('/api/admin/')&&path!=='/api/admin/login'&&!req.headers.get('Cookie'))throw new ApiError(401,'Please sign in');
  if(!ready){if(path==='/api/settings'&&method==='GET')return json({ready:false,...defaults});console.warn('Setup incomplete',issues.map(i=>i.name));throw new ApiError(503,'Registration or login setup is incomplete. Check Cloudflare Secrets.')}

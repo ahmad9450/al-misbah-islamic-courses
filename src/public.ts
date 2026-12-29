@@ -1,10 +1,10 @@
 // Direct admission only. No personal data is transmitted to WhatsApp.
-import {editableSections,feeAt,type SiteSettings} from './shared';
+import {editableSections,feeAt,savingsFor,type SiteSettings} from './shared';
 import {getCountries,getCountryCallingCode,parsePhoneNumberFromString,type CountryCode} from 'libphonenumber-js';
 import {compress} from './photo';
 type Config=SiteSettings&{ready:boolean;country?:string};
 let country:CountryCode='IN',countryChosen=false,editorReceived=false;const previewMode=window.parent!==window&&new URLSearchParams(location.search).has('editorPreview');const originals=new WeakMap<Element,string>();
-let emailDraft='';let config:Config|undefined,photo:Blob|undefined,photoUrl='',revision=0,submitting=false,registrationId='';
+let emailDraft='';let config:Config|undefined,photo:Blob|undefined,photoUrl='',revision=0,submitting=false,registrationId='';let confirmation:{fee:number;batch:string;savings:number}|undefined;let celebrated=false;
 const $=<T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<T>(s);
 const locale=(en:string,hi:string,ur:string)=>document.documentElement.lang==='hi'?hi:document.documentElement.lang==='ur'?ur:en;
 const el=(tag:string,cls='',txt='')=>{const x=document.createElement(tag);x.className=cls;x.textContent=txt;return x};
@@ -24,7 +24,17 @@ let configLoaded=false;
 function updateState(){
  const form=$<HTMLFormElement>('#apply'),submit=$<HTMLButtonElement>('#submitAdmission'),result=$('#applicationStatus');
  if(!form||!submit||!result)return;
- if(registrationId){form.hidden=true;const review=$('#review')!;review.hidden=false;$('#draftText')!.textContent=locale('Admission pending review. Keep your application ID: ','आवेदन समीक्षा में है। अपनी आवेदन ID सुरक्षित रखें: ','داخلہ زیرِ جائزہ ہے۔ اپنی درخواست کی آئی ڈی محفوظ رکھیں: ')+registrationId;return}
+ if(registrationId){
+  form.hidden=true;const review=$('#review')!;review.hidden=false;const currency=(n:number)=>'₹'+n.toLocaleString('en-IN');
+  $('#draftText')!.textContent=locale('Application ID: ','आवेदन ID: ','درخواست آئی ڈی: ')+registrationId;
+  const fee=confirmation?.fee,savings=confirmation?.savings??0;$('#successFee')!.textContent=typeof fee==='number'?currency(fee):locale('Confirm with organiser','आयोजक से पुष्टि करें','منتظم سے تصدیق کریں');
+  $('#savingCard')!.hidden=savings<=0;$('#savedAmount')!.textContent=currency(savings);
+  const pay=$<HTMLAnchorElement>('#paymentWhatsApp')!;const text='Assalamu Alaikum, I have submitted my Al Misbah admission application. Application ID: '+registrationId+(confirmation?' | Batch: '+confirmation.batch+' | Course fee: '+currency(confirmation.fee):'')+'. Please share verified payment details and confirm my admission.';
+  pay.href='https://wa.me/'+(config?.contact?.replace('+','')||'916307133237')+'?text='+encodeURIComponent(text);
+  const copy=$<HTMLButtonElement>('#copyId')!;copy.onclick=async()=>{try{await navigator.clipboard.writeText(registrationId);copy.textContent=locale('Copied!','कॉपी हो गया!','کاپی ہو گئی!')}catch{copy.textContent=locale('Select the ID above to copy','ऊपर से ID कॉपी करें','اوپر سے آئی ڈی کاپی کریں')}};
+  if(!celebrated){celebrated=true;const layer=review.querySelector('.confetti-layer')!;const colors=['#d7ac5b','#2c9666','#f4db80','#72c5a2','#ffffff'];for(let i=0;i<32;i++){const piece=el('i','confetti-piece');piece.style.setProperty('--x',String(3+(i*37)%95)+'%');piece.style.setProperty('--delay',String((i%8)*65)+'ms');piece.style.setProperty('--spin',String((i%2?1:-1)*(180+i*17))+'deg');piece.style.setProperty('--color',colors[i%colors.length]);layer.append(piece)}setTimeout(()=>layer.replaceChildren(),2500)}return
+ }
+
  submit.disabled=previewMode||!config?.ready||!config.admissionOpen||submitting;
  if(submitting)result.textContent=locale('Saving your application…','आवेदन सेव हो रहा है…','درخواست محفوظ ہو رہی ہے…');
  else if(!configLoaded)result.textContent=locale('Checking admission service…','आवेदन सेवा की जाँच हो रही है…','داخلہ سروس چیک ہو رہی ہے…');
@@ -56,7 +66,7 @@ function enhance(){
  submitting=true;updateState();
  try{
   const f=new FormData();for(const id of ['student','age','guardian','mobile','city','education','language','batch','email','permission','agree']){const n=$<HTMLInputElement|HTMLSelectElement>('#'+id);if(!n||n.disabled)continue;let value=n.value;if(id==='mobile')value=parse()?.number||'';if(id==='age')value=['Under 18','18 or older'][Number(value)];if(id==='language')value=['Urdu','Hindi','English'][Number(value)];if(id==='batch')value=['Afternoon','Night','Both'][Number(value)];if(n instanceof HTMLInputElement&&n.type==='checkbox')value=String(n.checked);f.set(id,value)}
-  f.set('photo',photo,'profile.jpg');const r=await fetch('/api/register',{method:'POST',body:f});const result=await r.json();if(r.status!==201||typeof result.id!=='string')throw Error(result.error||'Submission failed. Please retry.');registrationId=result.id;photo=undefined;if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl='';updateState();$('#review')?.focus();
+  f.set('photo',photo,'profile.jpg');const r=await fetch('/api/register',{method:'POST',body:f});const result=await r.json();if(r.status!==201||typeof result.id!=='string')throw Error(result.error||'Submission failed. Please retry.');registrationId=result.id;const confirmedBatch=typeof result.batch==='string'?result.batch:String(f.get('batch'));const confirmedFee=typeof result.fee==='number'?result.fee:feeAt(config!,new Date(),confirmedBatch);confirmation={fee:confirmedFee,batch:confirmedBatch,savings:typeof result.savings==='number'?result.savings:savingsFor(confirmedBatch,confirmedFee)};photo=undefined;if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl='';updateState();$('#review')?.focus();
  }catch(e){submitting=false;updateState();const target=$('#applicationStatus');if(target)target.textContent=(e as Error).message}finally{submitting=false;const button=$<HTMLButtonElement>('#submitAdmission');if(button)button.disabled=!config?.ready||!config.admissionOpen}
  };
  updateState();updatePlanPrice();

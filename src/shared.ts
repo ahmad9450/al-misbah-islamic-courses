@@ -40,6 +40,8 @@ export const editableSections=[
  ...Array.from({length:6},(_,i)=>['bio'+i,'About','About journey chapter '+(i+1),'dialog.journey .chapter:nth-child('+(i+2)+')>div']),
 ] as string[][];
 export const feeAt=(s:Pick<SiteSettings,'fee'|'singleFee'>,date=new Date(),batch='Both')=>{const single=batch!=='Both',override=single?s.singleFee:s.fee;return override?Number(override):date.getTime()<Date.parse('2027-02-01T00:00:00+05:30')?(single?699:999):(single?1499:2999)};
+export const regularPrice=(batch:string)=>batch==='Both'?2999:1499;
+export const savingsFor=(batch:string,fee:number)=>Math.max(0,regularPrice(batch)-fee);
 export type Receipt={id:string;amount:number;date:string;reference:string;voided?:boolean};
 export type Finance={fee?:number;discount?:number;receipts?:Receipt[]};
 export const received=(s:Finance)=>(s.receipts||[]).filter(r=>!r.voided).reduce((sum,r)=>sum+r.amount,0);
