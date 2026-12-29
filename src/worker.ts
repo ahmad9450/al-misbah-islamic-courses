@@ -1,9 +1,9 @@
 import {createOwnerAuth,ensureAuthIndexes} from './auth';
 import {MongoClient, MongoServerError, type Db, type Collection} from 'mongodb';
 import {neon} from '@neondatabase/serverless';
-import {PHOTO_LIMIT,MAX_STORAGE,statuses,defaults,validatedSettings,normalizePhone,validPhone,idPattern,type Status,type SiteSettings} from './shared';
+import {PHOTO_LIMIT,MAX_STORAGE,statuses,defaults,validatedSettings,normalizePhone,validPhone,idPattern,type Status,type SiteSettings,type Finance,feeAt,received} from './shared';
 interface Env {ASSETS:Fetcher;MONGODB_URI?:string;DATABASE_URL?:string;ADMIN_EMAIL?:string;ADMIN_PASSWORD?:string;SESSION_SECRET?:string}
-type Student={_id:string;student:string;age:string;guardian:string;mobile:string;city:string;education:string;language:string;batch:string;email:string;consent:boolean;guardianConsent:boolean;status:Status;createdAt:Date;updatedAt:Date};
+type Student=Finance&{_id:string;student:string;age:string;guardian:string;mobile:string;city:string;education:string;language:string;batch:string;email:string;consent:boolean;guardianConsent:boolean;privacyVersion?:string;status:Status;createdAt:Date;updatedAt:Date};
 type SettingDoc={_id:string;value:SiteSettings};
 type Issue={name:string;message:string};
 const cleanUri=(v:string|undefined)=>{let s=(v||'').trim().replace(/^(?:psql\s+|(?:MONGODB_URI|DATABASE_URL)\s*=\s*)/i,'').trim();if((s.startsWith("'")&&s.endsWith("'"))||(s.startsWith('"')&&s.endsWith('"')))s=s.slice(1,-1);return s.trim()};
@@ -43,10 +43,10 @@ async function equal(a:string,b:string){const [x,y]=await Promise.all([crypto.su
 async function throttle(db:Db,req:Request,env:Env,kind:string,limit:number,windowMs:number){const now=Date.now(),ip=req.headers.get('CF-Connecting-IP')||'unknown';const key=await sign(kind+':'+Math.floor(now/windowMs)+':'+ip,env.SESSION_SECRET!);const r=await db.collection<{_id:string;n:number;expiresAt:Date}>('limits').findOneAndUpdate({_id:key},{$inc:{n:1},$setOnInsert:{expiresAt:new Date(now+2*windowMs)}},{upsert:true,returnDocument:'after'});if((r?.n||0)>limit)throw new ApiError(429,'Too many requests. Try again later.')}
 const textField=(f:FormData,k:string,max=80,required=true)=>{const raw=f.get(k);const s=typeof raw==='string'?raw.trim():'';if(s.length>max||(required&&!s))throw new ApiError(400,'Please check '+k);return s};
 const photoBytes=(arr:Uint8Array)=>Array.from(arr,b=>b.toString(16).padStart(2,'0')).join('');
-async function getSettings(db:Db){return (await settings(db).findOne({_id:'public'}))?.value||defaults}
+async function getSettings(db:Db){return {...defaults,...(await settings(db).findOne({_id:'public'}))?.value}}
 async function register(req:Request,db:Db,env:Env){
  await throttle(db,req,env,'registration',12,3600000);
- if(!(await getSettings(db)).admissionOpen)throw new ApiError(409,'Admissions are closed');
+ const site=await getSettings(db);if(!site.admissionOpen)throw new ApiError(409,'Admissions are closed');
  if(Number(req.headers.get('Content-Length')||0)>300000)throw new ApiError(413,'Photo is too large');
  const f=await req.formData(),photo=f.get('photo');
  if(!(photo instanceof File)||photo.type!=='image/jpeg'||photo.size>PHOTO_LIMIT||photo.size<4)throw new ApiError(400,'Upload a JPEG profile photo, up to 120 KB');
@@ -58,7 +58,7 @@ async function register(req:Request,db:Db,env:Env){
  const email=textField(f,'email',150,false);if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw new ApiError(400,'Invalid email address');
  const language=textField(f,'language'),batch=textField(f,'batch');
  if(!['Urdu','Hindi','English'].includes(language)||!['Afternoon','Night','Either'].includes(batch))throw new ApiError(400,'Invalid selection');
- const id=crypto.randomUUID(),now=new Date();const doc:Student={_id:id,student:textField(f,'student'),age,guardian:age==='Under 18'?textField(f,'guardian'):'',mobile,city:textField(f,'city'),education:textField(f,'education'),language,batch,email,consent,guardianConsent,status:'pending',createdAt:now,updatedAt:now};
+ const id=crypto.randomUUID(),now=new Date();const doc:Student={_id:id,student:textField(f,'student'),age,guardian:age==='Under 18'?textField(f,'guardian'):'',mobile,city:textField(f,'city'),education:textField(f,'education'),language,batch,email,consent,guardianConsent,privacyVersion:'2026-12-29-v2',fee:feeAt(site,now),discount:0,receipts:[],status:'pending',createdAt:now,updatedAt:now};
  let sql:ReturnType<typeof pg>;try{sql=await ensurePhotos(env)}catch(e){console.error('Neon photo storage initialization failed',{kind:e instanceof Error?e.name:'unknown'});throw new ApiError(503,'Photo storage is temporarily unavailable. Please retry.')}
  const result=await sql`INSERT INTO student_photos(student_id,mime,bytes,size_bytes) SELECT ${id}::uuid,'image/jpeg',decode(${photoBytes(a)},'hex'),${a.length} WHERE (SELECT COALESCE(sum(size_bytes),0) FROM student_photos)+${a.length} <= ${MAX_STORAGE} RETURNING student_id`;
  if(result.length!==1)throw new ApiError(507,'Photo storage is full. Contact Al Misbah.');
@@ -70,7 +70,7 @@ async function api(req:Request,env:Env){
  if(method!=='GET'&&req.headers.get('Origin')!==url.origin)throw new ApiError(403,'Invalid request origin');
  env=normalizeEnv(env);
  const issues=configIssues(env),ready=issues.length===0;
- if(path==='/api/health'&&method==='GET')return json({ready,issues,auth:'better-auth',authIndexRevision:2});
+ if(path==='/api/health'&&method==='GET')return json({ready,issues,auth:'better-auth',authIndexRevision:2,dashboardVersion:22});
  if(path.startsWith('/api/auth/'))throw new ApiError(404,'Not found');
  if(path.startsWith('/api/admin/')&&path!=='/api/admin/login'&&!req.headers.get('Cookie'))throw new ApiError(401,'Please sign in');
  if(!ready){if(path==='/api/settings'&&method==='GET')return json({ready:false,...defaults});console.warn('Setup incomplete',issues.map(i=>i.name));throw new ApiError(503,'Registration or login setup is incomplete. Check Cloudflare Secrets.')}
@@ -79,7 +79,7 @@ async function api(req:Request,env:Env){
  try{client=await connect(env)}catch(e){console.error('MongoDB connection failed',{kind:e instanceof Error?e.name:'unknown'});throw new ApiError(503,'Cannot connect to MongoDB. Check Atlas database credentials and Network Access.')}
  const db=client.db('al_misbah');
  try{
-  if(path==='/api/settings'&&method==='GET')return json({ready:true,...await getSettings(db)});
+  if(path==='/api/settings'&&method==='GET')return json({ready:true,country:typeof req.cf?.country==='string'?req.cf.country:'IN',...await getSettings(db)});
   if(path==='/api/hero-image'&&method==='GET'){
    const sql=await ensurePhotos(env);const [pic]=await sql`SELECT encode(bytes,'hex') AS hex FROM public_site_image WHERE id='hero'`;
    if(!pic)throw new ApiError(404,'No custom image');
@@ -116,6 +116,24 @@ async function api(req:Request,env:Env){
    const filter:Record<string,unknown>={};if(statuses.includes(status as Status))filter.status=status;if(q){const escaped=q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');filter.$or=['student','mobile','city','email','_id'].map(k=>({[k]:{$regex:escaped,$options:'i'}}))}
    const s=students(db);const [total,items]=await Promise.all([s.countDocuments(filter),s.find(filter).sort({createdAt:-1}).skip((page-1)*50).limit(50).toArray()]);return json({items,total,page});
   }
+  if(path==='/api/admin/payments'&&method==='GET'){
+   const s=students(db);
+   const [stats]=await s.aggregate([{$project:{fee:{$ifNull:['$fee',0]},discount:{$ifNull:['$discount',0]},status:1,paid:{$sum:{$map:{input:{$filter:{input:{$ifNull:['$receipts',[]]},as:'r',cond:{$ne:['$$r.voided',true]}}},as:'r',in:'$$r.amount'}}}}},{$group:{_id:null,received:{$sum:'$paid'},discount:{$sum:'$discount'},outstanding:{$sum:{$cond:[{$eq:['$status','approved']},{$max:[0,{$subtract:[{$subtract:['$fee','$discount']},'$paid']}]},0]}}}}]).toArray();
+   const months=await s.aggregate([{$unwind:'$receipts'},{$match:{'receipts.voided':{$ne:true}}},{$group:{_id:{$substrBytes:['$receipts.date',0,7]},amount:{$sum:'$receipts.amount'}}},{$sort:{_id:1}}]).toArray();
+   const recent=await s.aggregate([{$unwind:'$receipts'},{$sort:{'receipts.date':-1}},{$limit:100},{$project:{student:1,receipt:'$receipts'}}]).toArray();
+   return json({received:stats?.received||0,discount:stats?.discount||0,outstanding:stats?.outstanding||0,months,recent});
+  }
+  const fm=path.match(/^\/api\/admin\/students\/([^/]+)\/finance$/);
+  if(fm&&idPattern.test(fm[1])&&method==='PATCH'){
+   const s=students(db),student=await s.findOne({_id:fm[1]});if(!student)throw new ApiError(404,'Student not found');
+   const v=await req.json() as Record<string,unknown>,amount=(n:unknown)=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0&&n<=9999999;
+   let fee=student.fee??feeAt(await getSettings(db)),discount=student.discount??0,receipts=student.receipts||[];
+   if(v.action==='price'){if(!amount(v.fee)||!amount(v.discount))throw new ApiError(400,'Enter valid whole rupee amounts');fee=v.fee as number;discount=v.discount as number;if(discount>fee||fee-discount<received(student))throw new ApiError(400,'Net fee cannot be less than received payments');}
+   else if(v.action==='receipt'){const date=String(v.date??''),reference=String(v.reference??'').trim(),today=new Date(Date.now()+19800000).toISOString().slice(0,10);if(!amount(v.amount)||!(Number(v.amount)>0)||!/^\d{4}-\d{2}-\d{2}$/.test(date)||isNaN(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date||date>today||reference.length>100||receipts.length>=200)throw new ApiError(400,'Enter a valid amount, payment date and reference');if(Number(v.amount)>fee-discount-received(student))throw new ApiError(400,'Payment exceeds remaining fee');receipts=[...receipts,{id:crypto.randomUUID(),amount:Number(v.amount),date,reference}];}
+   else if(v.action==='void'){if(typeof v.id!=='string'||!receipts.some(r=>r.id===v.id&&!r.voided))throw new ApiError(400,'Receipt not found');receipts=receipts.map(r=>r.id===v.id?{...r,voided:true}:r);}
+   else throw new ApiError(400,'Unknown finance action');
+   const r=await s.updateOne({_id:student._id,updatedAt:student.updatedAt},{$set:{fee,discount,receipts,updatedAt:new Date()}});if(!r.matchedCount)throw new ApiError(409,'Record changed. Refresh and retry.');return json({ok:true});
+  }
   const m=path.match(/^\/api\/admin\/students\/([^/]+)(\/photo)?$/);
   if(m&&idPattern.test(m[1])){
    const id=m[1];if(m[2]&&method==='GET'){
@@ -124,7 +142,7 @@ async function api(req:Request,env:Env){
     const body=Uint8Array.from((String(photo.hex).match(/.{2}/g)||[]).map(n=>parseInt(n,16)));
     return new Response(body,{headers:{'Content-Type':'image/jpeg','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Disposition':(url.searchParams.has('download')?'attachment':'inline')+'; filename="student-'+id+'.jpg"'}});
    }
-   if(!m[2]&&method==='DELETE'){const sql=pg(env);await sql`DELETE FROM student_photos WHERE student_id=${id}::uuid`;await students(db).deleteOne({_id:id});return json({ok:true})}
+   if(!m[2]&&method==='DELETE'){const student=await students(db).findOne({_id:id});if(student&&received(student)>0)throw new ApiError(409,'Void recorded payments before deleting this application');const sql=pg(env);await sql`DELETE FROM student_photos WHERE student_id=${id}::uuid`;await students(db).deleteOne({_id:id});return json({ok:true})}
    if(!m[2]&&method==='PATCH'){const v=await req.json() as {status:Status};if(!statuses.includes(v.status))throw new ApiError(400,'Invalid status');const r=await students(db).updateOne({_id:id},{$set:{status:v.status,updatedAt:new Date()}});if(!r.matchedCount)throw new ApiError(404,'Student not found');return json({ok:true})}
   }
   if(path==='/api/admin/hero-image'&&method==='PUT'){

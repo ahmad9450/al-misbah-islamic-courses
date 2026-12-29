@@ -2,8 +2,8 @@ export const PHOTO_LIMIT=120_000;
 export const MAX_STORAGE=800_000_000;
 export const statuses=['pending','approved','rejected'] as const;
 export type Status=typeof statuses[number];
-export type SiteSettings={admissionOpen:boolean;announcement:string;headline:string;description:string;teacherBio:string;startDate:string;fee:string;contact:string};
-export const defaults:SiteSettings={admissionOpen:true,announcement:'',headline:'',description:'',teacherBio:'',startDate:'',fee:'',contact:''};
+export type SiteSettings={admissionOpen:boolean;announcement:string;headline:string;description:string;teacherBio:string;startDate:string;fee:string;contact:string;copy:Record<string,string>};
+export const defaults:SiteSettings={admissionOpen:true,announcement:'',headline:'',description:'',teacherBio:'',startDate:'',fee:'',contact:'',copy:{}};
 export const idPattern=/^[a-f0-9-]{36}$/i;
 export const normalizePhone=(s:string)=>s.replace(/[ ()-]/g,'');
 export const validPhone=(s:string)=>/^\+[1-9]\d{7,14}$/.test(s)&&(!s.startsWith('+91')||/^\+91[6-9]\d{9}$/.test(s));
@@ -18,6 +18,29 @@ export function validatedSettings(input:Record<string,unknown>):SiteSettings{
  if(out.fee&&!/^\d{1,7}$/.test(out.fee))throw Error('Fee must be a number in INR');
  if(out.contact&&!validPhone(normalizePhone(out.contact)))throw Error('Use a WhatsApp phone number with country code');
  out.contact=normalizePhone(out.contact);
+ const fields=new Set(editableSections.map(e=>e[0]));const copy=input.copy;out.copy={};if(copy&&typeof copy==='object'&&!Array.isArray(copy))for(const [key,value] of Object.entries(copy)){if(!fields.has(key)||typeof value!=='string'||value.length>4000)throw Error('Invalid website content');out.copy[key]=value.trim()}
  return out;
 }
 export function csvCell(v:unknown){const s=String(v??'');return '"'+(/^[\s]*[=+\-@\t\r]/.test(s)?"'"+s:s).replaceAll('"','""')+'"'}
+
+export const editableSections=[
+ ['heroTag','Home','Course label','.hero .tag'],['heroOffer','Home','Offer message','.hero .limit'],
+ ['teacherName','About','Teacher name','.mentor b'],['teacherStudy','About','Qualifications','.mentor small:nth-of-type(1)'],['teacherExperience','About','Experience','.mentor small:nth-of-type(2)'],
+ ['scheduleDate','Schedule','Date information','#zoom p:nth-of-type(1)'],['scheduleTime','Schedule','Class timings','#zoom p:nth-of-type(2)'],
+ ['learningTitle','Curriculum','Why Al Misbah heading','.learn h2'],
+ ...[1,2,3].flatMap(i=>[['reason'+i+'Title','Curriculum','Benefit '+i+' title','.reasons>div:nth-child('+i+') h3'],['reason'+i+'Text','Curriculum','Benefit '+i+' description','.reasons>div:nth-child('+i+') p']]),
+ ['topicsTitle','Curriculum','Curriculum heading','#topics h2'],
+ ...Array.from({length:7},(_,i)=>[['topic'+i+'Title','Curriculum','Lesson '+(i+1)+' title','#topics .grid>article:nth-child('+(i+1)+') h3'],['topic'+i+'Text','Curriculum','Lesson '+(i+1)+' description','#topics .grid>article:nth-child('+(i+1)+') p']]).flat(),
+ ['roadmapTitle','Schedule','Learning plan heading','#roadmap h2'],['roadmapDescription','Schedule','Plan introduction','#roadmap>p'],['qaTitle','Schedule','Q&A heading','.daily-qa h3'],['qaText','Schedule','Q&A details','.daily-qa p'],
+ ['feeHeading','Fees','Fee section heading','#fees .split>div:first-child h2'],['feeDescription','Fees','Fee introduction','#fees .split>div:first-child p'],
+ ['admissionTitle','Admissions','Application heading','#admission h2'],['admissionSubtitle','Admissions','Application subtitle','#admission .center>p'],
+ ['faqTitle','FAQ','FAQ heading','#faq h2'],
+ ...Array.from({length:6},(_,i)=>[['faq'+i+'Title','FAQ','Question '+(i+1),'#faq details:nth-of-type('+(i+1)+') summary'],['faq'+i+'Text','FAQ','Answer '+(i+1),'#faq details:nth-of-type('+(i+1)+') p']]).flat(),
+ ['socialTitle','Social','Social section heading','#social h2'],
+ ...Array.from({length:6},(_,i)=>['bio'+i,'About','About journey chapter '+(i+1),'dialog.journey .chapter:nth-child('+(i+2)+')>div']),
+] as string[][];
+export const feeAt=(s:Pick<SiteSettings,'fee'>,date=new Date())=>s.fee!==''?Number(s.fee):date.getTime()<Date.parse('2027-02-01T00:00:00+05:30')?999:2500;
+export type Receipt={id:string;amount:number;date:string;reference:string;voided?:boolean};
+export type Finance={fee?:number;discount?:number;receipts?:Receipt[]};
+export const received=(s:Finance)=>(s.receipts||[]).filter(r=>!r.voided).reduce((sum,r)=>sum+r.amount,0);
+export const due=(s:Finance)=>Math.max(0,(s.fee??0)-(s.discount??0)-received(s));

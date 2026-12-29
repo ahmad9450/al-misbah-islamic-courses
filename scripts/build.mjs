@@ -9,7 +9,7 @@ await cp('admin/index.html','dist/admin/index.html');
 await cp('admin/admin.css','dist/admin/admin.css');
 const source=await Promise.all(['src/legacy/content.ts','src/legacy/stories.ts','src/legacy/admission.ts','src/legacy/app.ts'].map(f=>readFile(f,'utf8')));
 await build({stdin:{contents:source.join('\n;\n'),loader:'ts'},outfile:'dist/site.js',target:'es2022',minify:true,legalComments:'none'});
-await build({entryPoints:['src/public.ts','src/admin.ts'],bundle:true,format:'esm',outdir:'dist',entryNames:'[name]',target:'es2022',minify:true});
+await build({entryPoints:['src/public.ts','src/admin.ts'],bundle:true,splitting:true,format:'esm',outdir:'dist',entryNames:'[name]',target:'es2022',minify:true});
 await cp('dist/admin.js','dist/admin/admin.js');
 let html=await readFile('index.html','utf8');
 await writeFile('dist/index.html',html);

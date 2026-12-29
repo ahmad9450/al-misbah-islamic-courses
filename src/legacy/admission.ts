@@ -1,12 +1,12 @@
 const tr=s=>t(...s.split('|'))
 const reg='Admission form|داخلہ فارم|दाख़िला फ़ॉर्म'
-const priceNow=()=>Date.now()<expiry?'₹1,035':'₹2,500'
+const priceNow=()=>Date.now()<expiry?'₹999':'₹2,500'
 const draft={}
 const fields=[
 ['student','Student’s full name|طالب علم کا پورا نام|विद्यार्थी का पूरा नाम'],
 ['age','Age group|عمر|उम्र',['Under 18|۱۸ سال سے کم|18 से कम','18 or older|۱۸ سال یا زیادہ|18 या ज़्यादा']],
 ['guardian','Parent or guardian’s name|والدین یا سرپرست کا نام|माता-पिता या अभिभावक का नाम'],
-['mobile','WhatsApp with country code|ملکی کوڈ کے ساتھ واٹس ایپ نمبر|देश के कोड सहित व्हाट्सऐप नंबर'],
+['mobile','WhatsApp mobile number|واٹس ایپ نمبر|व्हाट्सऐप मोबाइल नंबर'],
 ['city','City|شہر|शहर'],
 ['education','Class or year of study|جماعت یا تعلیمی سال|क्लास या कॉलेज का साल'],
 ['language','Preferred language|پسندیدہ زبان|पसंदीदा भाषा',['Urdu|اردو|उर्दू','Hindi|ہندی|हिन्दी','English|انگریزی|अंग्रेज़ी']],
@@ -18,9 +18,9 @@ const notice='Your application is sent directly to Al Misbah for review. A guard
 function admissionPanel(){
 return `<section class="wrap admission" id="admission"><div class="center"><div class="tag">Al Misbah</div><h2>${tr(reg)}</h2><p>${t('30-Day Islamic Foundation Course','۳۰ روزہ اسلامی فاؤنڈیشن کورس')}</p></div>
 <div class="ad-grid"><div class="paper"><form id="apply" autocomplete="off"><p>${tr(notice)}</p>
-<div class="inputs">${fields.map(([id,label,opts])=>`<label ${id==='guardian'?'hidden':''}>${tr(label)}${opts?`<select id="${id}" required><option value="">${tr('Select|انتخاب کریں|चुनें')}</option>${opts.map((o,i)=>`<option value="${i}">${tr(o)}</option>`).join('')}</select>`:`<input id="${id}" dir="auto" maxlength="60" ${id==='mobile'?'type="tel" placeholder="+91 98765 43210"':'pattern=".*\\S.*"'} ${id==='guardian'?'disabled':''} required>`}</label>`).join('')}</div>
+<div class="inputs">${fields.map(([id,label,opts])=>`<label ${id==='guardian'?'hidden':''}>${tr(label)}${opts?`<select id="${id}" required><option value="">${tr('Select|انتخاب کریں|चुनें')}</option>${opts.map((o,i)=>`<option value="${i}">${tr(o)}</option>`).join('')}</select>`:`<input id="${id}" dir="auto" maxlength="60" ${id==='mobile'?'type="tel" placeholder="98765 43210" autocomplete="tel-national"':'pattern=".*\\S.*"'} ${id==='guardian'?'disabled':''} required>`}</label>`).join('')}</div>
 <label class="agree" hidden><input id="permission" type="checkbox" required disabled>${tr(guardianText)}</label>
-<label class="agree"><input id="agree" type="checkbox" required>${tr(consent)}</label>
+<label class="agree"><input id="agree" type="checkbox" required>${tr(consent)}</label><button type="button" class="under" id="readPrivacy">${tr('Read privacy policy|رازداری کی پالیسی پڑھیں|प्राइवेसी पॉलिसी पढ़ें')}</button>
 <button type="submit" id="submitAdmission" class="btn" disabled>${tr('Submit application|درخواست جمع کریں|आवेदन जमा करें')}</button><p id="applicationStatus" role="status" aria-live="polite">${tr('Checking admission service…|داخلہ سروس چیک ہو رہی ہے…|आवेदन सेवा की जाँच हो रही है…')}</p></form>
 <div hidden id="review" tabindex="-1"><h3>${tr('Application received|درخواست موصول ہوئی|आवेदन प्राप्त हुआ')}</h3><div id="draftText" role="status"></div><button class="under" id="clearForm">${tr('New application|نئی درخواست|नया आवेदन')}</button></div></div>
 </div></section>`
@@ -33,8 +33,7 @@ function bindApplication(){
  const node=el(id);node.disabled=!minor;node.parentElement.hidden=!minor
  if(!minor){node.value='';node.checked=false;delete draft[id]}
  }
- const phone=el('mobile'),n=phone.value.replace(/[ ()-]/g,'')
- phone.setCustomValidity(/^\+[1-9]\d{7,14}$/.test(n)&&(!n.startsWith('+91')||/^\+91[6-9]\d{9}$/.test(n))?'':tr('Include country code, e.g. +91 9876543210|ملکی کوڈ شامل کریں، مثال +91 9876543210|देश का कोड डालें, जैसे +91 9876543210'))
+
  }
  for(const node of form.elements){if(!node.id)continue
  if(node.type==='checkbox')node.checked=!!draft[node.id];else node.value=draft[node.id]??''
@@ -43,6 +42,7 @@ function bindApplication(){
  update()
  form.onsubmit=e=>{e.preventDefault();update()}
  el('clearForm').onclick=()=>location.reload()
+ el('readPrivacy').onclick=()=>el('privacy').click()
 
 }
 function learning(topics){

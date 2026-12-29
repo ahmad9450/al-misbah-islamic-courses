@@ -1,7 +1,9 @@
 // Direct admission only. No personal data is transmitted to WhatsApp.
-import type {SiteSettings} from './shared';
+import {editableSections,type SiteSettings} from './shared';
+import {getCountries,getCountryCallingCode,parsePhoneNumberFromString,type CountryCode} from 'libphonenumber-js';
 import {compress} from './photo';
-type Config=SiteSettings&{ready:boolean};
+type Config=SiteSettings&{ready:boolean;country?:string};
+let country:CountryCode='IN',countryChosen=false,editorReceived=false;const previewMode=window.parent!==window&&new URLSearchParams(location.search).has('editorPreview');const originals=new WeakMap<Element,string>();
 let emailDraft='';let config:Config|undefined,photo:Blob|undefined,photoUrl='',revision=0,submitting=false,registrationId='';
 const $=<T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<T>(s);
 const locale=(en:string,hi:string,ur:string)=>document.documentElement.lang==='hi'?hi:document.documentElement.lang==='ur'?ur:en;
@@ -10,11 +12,12 @@ const el=(tag:string,cls='',txt='')=>{const x=document.createElement(tag);x.clas
 function applySettings(){
  if(!config)return;const c=config;
  const hero=$<HTMLImageElement>('.campus>img');if(c.ready&&hero&&!hero.dataset.custom){hero.dataset.custom='1';const image=new Image();image.onload=()=>{hero.src=image.src};image.src='/api/hero-image';}
- function set(sel:string,value:string){const n=$(sel);if(n&&value&&n.textContent!==value)n.textContent=value}
+ function set(sel:string,value:string){const n=$(sel);if(!n)return;if(!originals.has(n))originals.set(n,n.textContent||'');const text=value||originals.get(n)||'';if(n.textContent!==text&&(value||n.dataset.edited)){if(n.querySelector('a')&&n.matches('#faq p')){const first=[...n.childNodes].find(node=>node.nodeType===3);if(first)first.textContent=text+' ';else n.prepend(document.createTextNode(text+' '));}else n.textContent=text;n.dataset.edited='1'}}
+ for(const [key,,,selector] of editableSections)set(selector,c.copy?.[key]||'');
  set('.hero h1',c.headline);set('.hero .lead',c.description);set('#zoom .tag + b',c.startDate);
- if(c.teacherBio){let n=$('#admin-teacher-bio');if(!n){n=el('small');n.id='admin-teacher-bio';$('.mentor .bio')?.before(n)}n.textContent=c.teacherBio}
- if(c.announcement&&!$('#admin-announcement')){const n=el('div','site-announcement',c.announcement);n.id='admin-announcement';$('main')?.prepend(n)}
- if(c.fee){set('.hero-price strong','₹'+Number(c.fee).toLocaleString('en-IN'));const bill=$('.bill');if(bill&&!bill.dataset.customFee){bill.dataset.customFee='1';bill.replaceChildren(el('h3','',locale('Course fee','कोर्स फीस','کورس فیس')),el('strong','custom-fee','₹'+Number(c.fee).toLocaleString('en-IN')));const link=document.createElement('a');link.href='#admission';link.className='btn';link.textContent=locale('Apply now','आवेदन करें','درخواست دیں');bill.append(link)}}
+ if(!c.teacherBio)$('#admin-teacher-bio')?.remove();if(c.teacherBio){let n=$('#admin-teacher-bio');if(!n){n=el('small');n.id='admin-teacher-bio';$('.mentor .bio')?.before(n)}n.textContent=c.teacherBio}
+ if(!c.announcement)$('#admin-announcement')?.remove();if(c.announcement&&!$('#admin-announcement')){const n=el('div','site-announcement',c.announcement);n.id='admin-announcement';$('main')?.prepend(n)}else if(c.announcement)$('#admin-announcement')!.textContent=c.announcement
+ const bill=$('.bill');if(c.fee){set('.hero-price strong','₹'+Number(c.fee).toLocaleString('en-IN'));if(bill&&!bill.dataset.customFee){bill.dataset.customFee='1';bill.dataset.original=bill.innerHTML;bill.replaceChildren(el('h3','',locale('Course fee','कोर्स फीस','کورس فیس')),el('strong','custom-fee',''));const link=document.createElement('a');link.href='#admission';link.className='btn';link.textContent=locale('Apply now','आवेदन करें','درخواست دیں');bill.append(link)}if(bill)bill.querySelector('.custom-fee')!.textContent='₹'+Number(c.fee).toLocaleString('en-IN')}else{set('.hero-price strong','');if(bill?.dataset.customFee){bill.innerHTML=bill.dataset.original||'';delete bill.dataset.customFee}}
  if(c.contact){document.querySelectorAll<HTMLAnchorElement>('a[href*="wa.me/916307133237"]').forEach(a=>{a.href=a.href.replace('916307133237',c.contact.replace('+',''))});document.querySelectorAll('bdi').forEach(n=>{if(n.textContent?.includes('6307133237'))n.textContent=c.contact})}
 }
 let configLoaded=false;
@@ -22,7 +25,7 @@ function updateState(){
  const form=$<HTMLFormElement>('#apply'),submit=$<HTMLButtonElement>('#submitAdmission'),result=$('#applicationStatus');
  if(!form||!submit||!result)return;
  if(registrationId){form.hidden=true;const review=$('#review')!;review.hidden=false;$('#draftText')!.textContent=locale('Admission pending review. Keep your application ID: ','आवेदन समीक्षा में है। अपनी आवेदन ID सुरक्षित रखें: ','داخلہ زیرِ جائزہ ہے۔ اپنی درخواست کی آئی ڈی محفوظ رکھیں: ')+registrationId;return}
- submit.disabled=!config?.ready||!config.admissionOpen||submitting;
+ submit.disabled=previewMode||!config?.ready||!config.admissionOpen||submitting;
  if(submitting)result.textContent=locale('Saving your application…','आवेदन सेव हो रहा है…','درخواست محفوظ ہو رہی ہے…');
  else if(!configLoaded)result.textContent=locale('Checking admission service…','आवेदन सेवा की जाँच हो रही है…','داخلہ سروس چیک ہو رہی ہے…');
  else if(!config?.ready)result.textContent=locale('Online admission is unavailable. Please retry later.','ऑनलाइन आवेदन अभी उपलब्ध नहीं है। फिर कोशिश करें।','آن لائن داخلہ دستیاب نہیں۔ بعد میں کوشش کریں۔');
@@ -34,6 +37,11 @@ function enhance(){
  applySettings();const form=$<HTMLFormElement>('#apply');if(!form)return;
  if(form.dataset.enhanced){return}
  form.dataset.enhanced='1';
+ const mobile=$<HTMLInputElement>('#mobile')!;const phoneBox=el('div','country-phone');const select=document.createElement('select');select.id='countryCode';select.setAttribute('aria-label',locale('Country calling code','देश का कोड','ملکی کوڈ'));const names=new Intl.DisplayNames([document.documentElement.lang||'en'],{type:'region'});for(const code of getCountries().sort((a,b)=>(names.of(a)||a).localeCompare(names.of(b)||b))){const option=document.createElement('option');option.value=code;option.textContent=(names.of(code)||code)+' +'+getCountryCallingCode(code);select.append(option)}select.value=country;mobile.before(phoneBox);phoneBox.append(select,mobile);mobile.dir='ltr';mobile.maxLength=25;mobile.autocomplete='tel-national';
+ const parse=()=>parsePhoneNumberFromString(mobile.value,select.value as CountryCode);
+ const validate=()=>{const p=parse();mobile.setCustomValidity(p?.isValid()?'':locale('Enter a valid mobile number.','सही मोबाइल नंबर लिखें।','درست موبائل نمبر لکھیں۔'));};
+ mobile.addEventListener('input',()=>{if(mobile.value.startsWith('+')){const p=parse();if(p?.country){country=p.country;countryChosen=true;select.value=country}}validate()});select.onchange=()=>{country=select.value as CountryCode;countryChosen=true;validate()};validate();
+
  const inputs=form.querySelector('.inputs')!;
  const email=document.createElement('input');email.type='email';email.maxLength=150;email.id='email';email.autocomplete='email';email.value=emailDraft;email.oninput=()=>{emailDraft=email.value};const emailLabel=el('label','',locale('Email (optional)','ईमेल (वैकल्पिक)','ای میل (اختیاری)'));emailLabel.append(email);inputs.append(emailLabel);
  const photoLabel=el('label','photo-picker',locale('Profile photo (required)','प्रोफाइल फोटो (ज़रूरी)','پروفائل تصویر (ضروری)'));
@@ -41,11 +49,11 @@ function enhance(){
  const status=el('small','photo-status',photo?locale('Photo ready','फोटो तैयार','تصویر تیار'):locale('JPG, PNG or WebP. Automatically compressed.','JPG, PNG या WebP। फोटो अपने आप छोटी होगी।','JPG، PNG یا WebP۔ تصویر خود چھوٹی ہوگی۔'));photoLabel.append(input,preview,status);inputs.append(photoLabel);
  input.onchange=async()=>{const wave=++revision;photo=undefined;if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl='';preview.hidden=true;status.textContent='Processing…';try{if(!input.files?.[0])throw Error('Choose a photo');const result=await compress(input.files[0]);if(wave!==revision)return;photo=result;photoUrl=URL.createObjectURL(photo);const current=$<HTMLImageElement>('.photo-preview');if(current){current.src=photoUrl;current.hidden=false}const currentStatus=$('.photo-status');if(currentStatus)currentStatus.textContent='Ready · '+Math.ceil(photo.size/1024)+' KB'}catch(e){if(wave!==revision)return;status.textContent=(e as Error).message;input.value=''}};
  const retry=el('button','under',locale('Retry connection','दोबारा कोशिश करें','دوبارہ کوشش کریں')) as HTMLButtonElement;retry.type='button';retry.id='retryAdmission';retry.onclick=()=>void refresh();form.append(retry);
- form.onsubmit=async e=>{e.preventDefault();if(submitting||registrationId||!config?.ready||!config.admissionOpen||!form.reportValidity())return;
+ form.onsubmit=async e=>{e.preventDefault();validate();if(previewMode||submitting||registrationId||!config?.ready||!config.admissionOpen||!form.reportValidity())return;
  if(!photo){status.textContent=locale('Please choose a profile photo first.','पहले प्रोफाइल फोटो चुनें।','پہلے پروفائل تصویر منتخب کریں۔');input.focus();return}
  submitting=true;updateState();
  try{
-  const f=new FormData();for(const id of ['student','age','guardian','mobile','city','education','language','batch','email','permission','agree']){const n=$<HTMLInputElement|HTMLSelectElement>('#'+id);if(!n||n.disabled)continue;let value=n.value;if(id==='age')value=['Under 18','18 or older'][Number(value)];if(id==='language')value=['Urdu','Hindi','English'][Number(value)];if(id==='batch')value=['Afternoon','Night','Either'][Number(value)];if(n instanceof HTMLInputElement&&n.type==='checkbox')value=String(n.checked);f.set(id,value)}
+  const f=new FormData();for(const id of ['student','age','guardian','mobile','city','education','language','batch','email','permission','agree']){const n=$<HTMLInputElement|HTMLSelectElement>('#'+id);if(!n||n.disabled)continue;let value=n.value;if(id==='mobile')value=parse()?.number||'';if(id==='age')value=['Under 18','18 or older'][Number(value)];if(id==='language')value=['Urdu','Hindi','English'][Number(value)];if(id==='batch')value=['Afternoon','Night','Either'][Number(value)];if(n instanceof HTMLInputElement&&n.type==='checkbox')value=String(n.checked);f.set(id,value)}
   f.set('photo',photo,'profile.jpg');const r=await fetch('/api/register',{method:'POST',body:f});const result=await r.json();if(r.status!==201||typeof result.id!=='string')throw Error(result.error||'Submission failed. Please retry.');registrationId=result.id;photo=undefined;if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl='';updateState();$('#review')?.focus();
  }catch(e){submitting=false;updateState();const target=$('#applicationStatus');if(target)target.textContent=(e as Error).message}finally{submitting=false;const button=$<HTMLButtonElement>('#submitAdmission');if(button)button.disabled=!config?.ready||!config.admissionOpen}
  };
@@ -53,8 +61,11 @@ function enhance(){
 }
 async function refresh(){
  configLoaded=false;updateState();
- try{const r=await fetch('/api/settings',{cache:'no-store'});if(!r.ok)throw Error('Unavailable');config=await r.json() as Config;}catch{config=undefined}finally{configLoaded=true;enhance();applySettings();updateState()}
+ try{const r=await fetch('/api/settings',{cache:'no-store'});if(!r.ok)throw Error('Unavailable');const remote=await r.json() as Config;if(!editorReceived)config=remote;if(!config)return;if(!countryChosen&&config.country&&getCountries().includes(config.country as CountryCode)){country=config.country as CountryCode;const selector=$<HTMLSelectElement>('#countryCode');if(selector){selector.value=country;$<HTMLInputElement>('#mobile')?.dispatchEvent(new Event('input'))}}}catch{config=undefined}finally{configLoaded=true;enhance();applySettings();updateState()}
 }
-const style=document.createElement('style');style.textContent='.photo-picker{grid-column:1/-1}.photo-preview{display:block;width:110px;height:110px;object-fit:cover;border-radius:12px;margin:10px 0}.photo-status{color:var(--sub)}.site-announcement{text-align:center;padding:12px;background:#f2d59b;color:#173d2e}.custom-fee{display:block;font-size:36px;margin:16px 0}.admission-result{white-space:pre-wrap}';document.head.append(style);
+const style=document.createElement('style');style.textContent='.photo-picker{grid-column:1/-1}.photo-preview{display:block;width:110px;height:110px;object-fit:cover;border-radius:12px;margin:10px 0}.photo-status{color:var(--sub)}.site-announcement{text-align:center;padding:12px;background:#f2d59b;color:#173d2e}.custom-fee{display:block;font-size:36px;margin:16px 0}.admission-result{white-space:pre-wrap}.country-phone{display:grid;grid-template-columns:minmax(105px,1fr) minmax(0,1.4fr);gap:7px;direction:ltr}.country-phone select,.country-phone input{min-width:0;width:100%}.country-phone select{font-size:.86rem}';document.head.append(style);
 enhance();void refresh();
 const root=$('#app');if(root)new MutationObserver(()=>enhance()).observe(root,{childList:true});
+
+if(previewMode){window.addEventListener('message',event=>{if(event.origin!==location.origin||event.source!==window.parent||event.data?.type!=='almisbah-editor')return;editorReceived=true;config={...event.data.settings,ready:true,country:'IN'};applySettings();updateState();if(event.data.anchor==='about')$('#about')?.click();else if(event.data.anchor){const dialog=$<HTMLDialogElement>('dialog');if(dialog?.open)dialog.close();document.querySelector(event.data.anchor)?.scrollIntoView({block:'start'});}});window.parent.postMessage({type:'almisbah-ready'},location.origin)}
+document.addEventListener('click',event=>{if((event.target as Element).closest('#about,[data-topic],#privacy'))queueMicrotask(()=>applySettings())});
