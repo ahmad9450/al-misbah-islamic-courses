@@ -14,3 +14,23 @@ html,body,#admin{max-width:100%;min-width:0}.shell,.main,#view,.panel,.card,.edi
 @media(max-width:350px){.main{padding:12px 8px}.panel{padding:10px}.student-grid{grid-template-columns:1fr}.payment-totals{gap:5px}.payment-totals>div{padding:9px 5px}.payment-chart-row{gap:7px;grid-template-columns:65px minmax(0,1fr) 28px}}
 
 @media(max-width:650px){.sidebar .nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));overflow:visible;gap:3px;padding:0}.sidebar .nav button{white-space:normal;padding:7px 2px;line-height:1.2;font-size:11px;min-height:44px;text-align:center}.finance-stats .card:last-child{grid-column:1/-1}}
+
+/* Al Misbah branded, keyboard-accessible confirmation dialogs */
+dialog.confirm-dialog{width:min(440px,calc(100% - 28px));max-height:calc(100dvh - 28px);padding:28px;border:1px solid #dce9e0;border-radius:19px;background:#fff;color:#172e28;box-shadow:0 24px 90px #102d2347;overflow:auto}
+dialog.confirm-dialog::backdrop{background:#102e25a6;backdrop-filter:blur(4px)}
+.confirm-symbol{display:grid;place-items:center;width:49px;height:49px;border-radius:15px;background:#e4f4e9;color:#176a45;font-weight:800;font-size:25px;margin-bottom:17px}
+.confirm-dialog.dangerous .confirm-symbol{background:#fce7e4;color:#a13f32}
+.confirm-dialog h2{font-size:clamp(21px,5vw,25px);line-height:1.2;letter-spacing:-.5px;margin:0 0 10px}
+.confirm-dialog p{font-size:14px;line-height:1.65;color:#5b6d65;margin:0 0 24px;overflow-wrap:anywhere}
+.confirm-actions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:9px}
+.confirm-actions .btn{width:100%;min-height:46px;white-space:normal;line-height:1.25;font-size:14px;padding:11px 9px}
+.confirm-dialog.dangerous .confirm-primary{background:#a13d31;border-color:#a13d31;color:#fff}
+.confirm-dialog .confirm-primary:hover{filter:brightness(.95)}
+.admin-toast{position:fixed;z-index:50;inset-inline-end:20px;bottom:20px;display:flex;gap:10px;align-items:center;max-width:min(430px,calc(100vw - 28px));background:#164d39;color:white;border:1px solid #2e7955;border-radius:13px;box-shadow:0 12px 36px #123f3633;padding:13px 14px;font-size:14px;font-weight:550;animation:toast-in .18s ease-out}
+.admin-toast.warning{background:#7b4d1c;border-color:#aa7436}.toast-mark{display:grid;place-items:center;flex:0 0 26px;width:26px;height:26px;border-radius:50%;background:#ffffff20;font-weight:800}
+.admin-toast button{display:grid;place-items:center;flex:0 0 26px;height:26px;background:transparent;color:inherit;font-size:21px;line-height:1}
+.finance-success{padding:10px 12px;border-radius:9px;background:#e5f4e9;color:#176a45;border:1px solid #c7e6d1;margin-bottom:14px;font-size:13px;font-weight:650}
+.success-message{color:#176a45!important}
+@keyframes toast-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+@media(max-width:480px){dialog.confirm-dialog{padding:22px}.admin-toast{inset-inline:14px;max-width:none;bottom:14px}}
+@media(prefers-reduced-motion:reduce){.admin-toast{animation:none}}
