@@ -2,8 +2,8 @@ export const PHOTO_LIMIT=120_000;
 export const MAX_STORAGE=800_000_000;
 export const statuses=['pending','approved','rejected'] as const;
 export type Status=typeof statuses[number];
-export type SiteSettings={admissionOpen:boolean;announcement:string;headline:string;description:string;teacherBio:string;startDate:string;fee:string;contact:string;copy:Record<string,string>};
-export const defaults:SiteSettings={admissionOpen:true,announcement:'',headline:'',description:'',teacherBio:'',startDate:'',fee:'',contact:'',copy:{}};
+export type SiteSettings={admissionOpen:boolean;announcement:string;headline:string;description:string;teacherBio:string;startDate:string;fee:string;singleFee:string;contact:string;copy:Record<string,string>};
+export const defaults:SiteSettings={admissionOpen:true,announcement:'',headline:'',description:'',teacherBio:'',startDate:'',fee:'',singleFee:'',contact:'',copy:{}};
 export const idPattern=/^[a-f0-9-]{36}$/i;
 export const normalizePhone=(s:string)=>s.replace(/[ ()-]/g,'');
 export const validPhone=(s:string)=>/^\+[1-9]\d{7,14}$/.test(s)&&(!s.startsWith('+91')||/^\+91[6-9]\d{9}$/.test(s));
@@ -11,11 +11,11 @@ export function validatedSettings(input:Record<string,unknown>):SiteSettings{
  const out={...defaults};
  if(typeof input.admissionOpen!=='boolean')throw Error('Invalid admission setting');
  out.admissionOpen=input.admissionOpen;
- for(const k of ['announcement','headline','description','teacherBio','startDate','fee','contact'] as const){
+ for(const k of ['announcement','headline','description','teacherBio','startDate','fee','singleFee','contact'] as const){
   const v=input[k];if(typeof v!=='string'||v.length>1000)throw Error('Invalid '+k);
   out[k]=v.trim();
  }
- if(out.fee&&!/^\d{1,7}$/.test(out.fee))throw Error('Fee must be a number in INR');
+ if((out.fee&&!/^\d{1,7}$/.test(out.fee))||(out.singleFee&&!/^\d{1,7}$/.test(out.singleFee)))throw Error('Fee must be a number in INR');
  if(out.contact&&!validPhone(normalizePhone(out.contact)))throw Error('Use a WhatsApp phone number with country code');
  out.contact=normalizePhone(out.contact);
  const fields=new Set(editableSections.map(e=>e[0]));const copy=input.copy;out.copy={};if(copy&&typeof copy==='object'&&!Array.isArray(copy))for(const [key,value] of Object.entries(copy)){if(!fields.has(key)||typeof value!=='string'||value.length>4000)throw Error('Invalid website content');out.copy[key]=value.trim()}
@@ -39,7 +39,7 @@ export const editableSections=[
  ['socialTitle','Social','Social section heading','#social h2'],
  ...Array.from({length:6},(_,i)=>['bio'+i,'About','About journey chapter '+(i+1),'dialog.journey .chapter:nth-child('+(i+2)+')>div']),
 ] as string[][];
-export const feeAt=(s:Pick<SiteSettings,'fee'>,date=new Date())=>s.fee!==''?Number(s.fee):date.getTime()<Date.parse('2027-02-01T00:00:00+05:30')?999:2500;
+export const feeAt=(s:Pick<SiteSettings,'fee'|'singleFee'>,date=new Date(),batch='Both')=>{const single=batch!=='Both',override=single?s.singleFee:s.fee;return override?Number(override):date.getTime()<Date.parse('2027-02-01T00:00:00+05:30')?(single?699:999):(single?1499:2999)};
 export type Receipt={id:string;amount:number;date:string;reference:string;voided?:boolean};
 export type Finance={fee?:number;discount?:number;receipts?:Receipt[]};
 export const received=(s:Finance)=>(s.receipts||[]).filter(r=>!r.voided).reduce((sum,r)=>sum+r.amount,0);

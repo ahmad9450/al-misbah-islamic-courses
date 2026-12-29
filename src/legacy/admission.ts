@@ -1,6 +1,6 @@
 const tr=s=>t(...s.split('|'))
 const reg='Admission form|داخلہ فارم|दाख़िला फ़ॉर्म'
-const priceNow=()=>Date.now()<expiry?'₹999':'₹2,500'
+const priceNow=()=>Date.now()<expiry?'₹699':'₹1,499'
 const draft={}
 const fields=[
 ['student','Student’s full name|طالب علم کا پورا نام|विद्यार्थी का पूरा नाम'],
@@ -10,7 +10,7 @@ const fields=[
 ['city','City|شہر|शहर'],
 ['education','Class or year of study|جماعت یا تعلیمی سال|क्लास या कॉलेज का साल'],
 ['language','Preferred language|پسندیدہ زبان|पसंदीदा भाषा',['Urdu|اردو|उर्दू','Hindi|ہندی|हिन्दी','English|انگریزی|अंग्रेज़ी']],
-['batch','Preferred batch (IST)|پسندیدہ وقت (بھارت)|पसंदीदा समय (भारत)',['Afternoon|دوپہر|दोपहर','Night|رات|रात','Either|کوئی بھی|कोई भी']]
+['batch','Preferred batch (IST)|پسندیدہ وقت (بھارت)|पसंदीदा समय (भारत)',['Afternoon|دوپہر|दोपहर','Night|رات|रात','Both (afternoon + night)|دوپہر اور رات دونوں|दोनों (दोपहर + रात)']]
 ]
 const guardianText='I am the parent or guardian and approve this application. The WhatsApp number is mine.|میں والد یا سرپرست ہوں اور اس درخواست کی اجازت دیتا ہوں۔ درج نمبر میرا ہے۔|मैं अभिभावक हूँ और इस आवेदन की अनुमति देता/देती हूँ। दिया गया नंबर मेरा है।'
 const consent='I consent to Al Misbah storing my admission details and profile photo privately.|میں المصباح کو داخلے کی معلومات اور تصویر نجی طور پر محفوظ کرنے کی اجازت دیتا ہوں۔|मैं अल मिस्बाह को दाख़िले की जानकारी और फोटो निजी रूप से सुरक्षित रखने की अनुमति देता/देती हूँ।'

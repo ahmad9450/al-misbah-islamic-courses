@@ -1,5 +1,5 @@
 // Direct admission only. No personal data is transmitted to WhatsApp.
-import {editableSections,type SiteSettings} from './shared';
+import {editableSections,feeAt,type SiteSettings} from './shared';
 import {getCountries,getCountryCallingCode,parsePhoneNumberFromString,type CountryCode} from 'libphonenumber-js';
 import {compress} from './photo';
 type Config=SiteSettings&{ready:boolean;country?:string};
@@ -17,7 +17,7 @@ function applySettings(){
  set('.hero h1',c.headline);set('.hero .lead',c.description);set('#zoom .tag + b',c.startDate);
  if(!c.teacherBio)$('#admin-teacher-bio')?.remove();if(c.teacherBio){let n=$('#admin-teacher-bio');if(!n){n=el('small');n.id='admin-teacher-bio';$('.mentor .bio')?.before(n)}n.textContent=c.teacherBio}
  if(!c.announcement)$('#admin-announcement')?.remove();if(c.announcement&&!$('#admin-announcement')){const n=el('div','site-announcement',c.announcement);n.id='admin-announcement';$('main')?.prepend(n)}else if(c.announcement)$('#admin-announcement')!.textContent=c.announcement
- const bill=$('.bill');if(c.fee){set('.hero-price strong','₹'+Number(c.fee).toLocaleString('en-IN'));if(bill&&!bill.dataset.customFee){bill.dataset.customFee='1';bill.dataset.original=bill.innerHTML;bill.replaceChildren(el('h3','',locale('Course fee','कोर्स फीस','کورس فیس')),el('strong','custom-fee',''));const link=document.createElement('a');link.href='#admission';link.className='btn';link.textContent=locale('Apply now','आवेदन करें','درخواست دیں');bill.append(link)}if(bill)bill.querySelector('.custom-fee')!.textContent='₹'+Number(c.fee).toLocaleString('en-IN')}else{set('.hero-price strong','');if(bill?.dataset.customFee){bill.innerHTML=bill.dataset.original||'';delete bill.dataset.customFee}}
+ const amount=(n:number)=>'₹'+n.toLocaleString('en-IN');set('.hero-price strong',amount(feeAt(c,new Date(),'Afternoon')));set('.both-hero',amount(feeAt(c)));set('#singlePlanPrice',amount(feeAt(c,new Date(),'Afternoon')));set('#bothPlanPrice',amount(feeAt(c)));const breakdown=$('#bothBreakdown');if(breakdown)breakdown.hidden=feeAt(c)!==999;updatePlanPrice();
  if(c.contact){document.querySelectorAll<HTMLAnchorElement>('a[href*="wa.me/916307133237"]').forEach(a=>{a.href=a.href.replace('916307133237',c.contact.replace('+',''))});document.querySelectorAll('bdi').forEach(n=>{if(n.textContent?.includes('6307133237'))n.textContent=c.contact})}
 }
 let configLoaded=false;
@@ -33,10 +33,12 @@ function updateState(){
  else result.textContent='';
  const retry=$<HTMLButtonElement>('#retryAdmission');if(retry)retry.hidden=!!config?.ready||!configLoaded;
 }
+function updatePlanPrice(){const batch=$<HTMLSelectElement>('#batch'),box=$('#selectedPlanPrice');if(box&&batch){const s=config||{fee:'',singleFee:''};box.textContent=batch.value===''?locale('Choose a batch to see the fee.','फीस देखने के लिए बैच चुनें।','فیس دیکھنے کے لیے کلاس منتخب کریں۔'):locale('Your total fee: ','आपकी कुल फीस: ','آپ کی کل فیس: ')+'₹'+feeAt(s,new Date(),batch.value==='2'?'Both':'Afternoon').toLocaleString('en-IN')}}
 function enhance(){
  applySettings();const form=$<HTMLFormElement>('#apply');if(!form)return;
  if(form.dataset.enhanced){return}
  form.dataset.enhanced='1';
+ const batch=$<HTMLSelectElement>('#batch');if(batch){const feeBox=el('p','selected-fee');feeBox.id='selectedPlanPrice';batch.parentElement?.after(feeBox);batch.addEventListener('change',updatePlanPrice);document.querySelectorAll<HTMLAnchorElement>('.select-plan').forEach(a=>a.onclick=()=>{if(a.dataset.plan==='both'){batch.value='2';batch.dispatchEvent(new Event('input'));batch.dispatchEvent(new Event('change'))}else{if(batch.value==='2')batch.value='';batch.dispatchEvent(new Event('input'));batch.dispatchEvent(new Event('change'));batch.focus()}})}
  const mobile=$<HTMLInputElement>('#mobile')!;const phoneBox=el('div','country-phone');const select=document.createElement('select');select.id='countryCode';select.setAttribute('aria-label',locale('Country calling code','देश का कोड','ملکی کوڈ'));const names=new Intl.DisplayNames([document.documentElement.lang||'en'],{type:'region'});for(const code of getCountries().sort((a,b)=>(names.of(a)||a).localeCompare(names.of(b)||b))){const option=document.createElement('option');option.value=code;option.textContent=(names.of(code)||code)+' +'+getCountryCallingCode(code);select.append(option)}select.value=country;mobile.before(phoneBox);phoneBox.append(select,mobile);mobile.dir='ltr';mobile.maxLength=25;mobile.autocomplete='tel-national';
  const parse=()=>parsePhoneNumberFromString(mobile.value,select.value as CountryCode);
  const validate=()=>{const p=parse();mobile.setCustomValidity(p?.isValid()?'':locale('Enter a valid mobile number.','सही मोबाइल नंबर लिखें।','درست موبائل نمبر لکھیں۔'));};
@@ -53,17 +55,17 @@ function enhance(){
  if(!photo){status.textContent=locale('Please choose a profile photo first.','पहले प्रोफाइल फोटो चुनें।','پہلے پروفائل تصویر منتخب کریں۔');input.focus();return}
  submitting=true;updateState();
  try{
-  const f=new FormData();for(const id of ['student','age','guardian','mobile','city','education','language','batch','email','permission','agree']){const n=$<HTMLInputElement|HTMLSelectElement>('#'+id);if(!n||n.disabled)continue;let value=n.value;if(id==='mobile')value=parse()?.number||'';if(id==='age')value=['Under 18','18 or older'][Number(value)];if(id==='language')value=['Urdu','Hindi','English'][Number(value)];if(id==='batch')value=['Afternoon','Night','Either'][Number(value)];if(n instanceof HTMLInputElement&&n.type==='checkbox')value=String(n.checked);f.set(id,value)}
+  const f=new FormData();for(const id of ['student','age','guardian','mobile','city','education','language','batch','email','permission','agree']){const n=$<HTMLInputElement|HTMLSelectElement>('#'+id);if(!n||n.disabled)continue;let value=n.value;if(id==='mobile')value=parse()?.number||'';if(id==='age')value=['Under 18','18 or older'][Number(value)];if(id==='language')value=['Urdu','Hindi','English'][Number(value)];if(id==='batch')value=['Afternoon','Night','Both'][Number(value)];if(n instanceof HTMLInputElement&&n.type==='checkbox')value=String(n.checked);f.set(id,value)}
   f.set('photo',photo,'profile.jpg');const r=await fetch('/api/register',{method:'POST',body:f});const result=await r.json();if(r.status!==201||typeof result.id!=='string')throw Error(result.error||'Submission failed. Please retry.');registrationId=result.id;photo=undefined;if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl='';updateState();$('#review')?.focus();
  }catch(e){submitting=false;updateState();const target=$('#applicationStatus');if(target)target.textContent=(e as Error).message}finally{submitting=false;const button=$<HTMLButtonElement>('#submitAdmission');if(button)button.disabled=!config?.ready||!config.admissionOpen}
  };
- updateState();
+ updateState();updatePlanPrice();
 }
 async function refresh(){
  configLoaded=false;updateState();
  try{const r=await fetch('/api/settings',{cache:'no-store'});if(!r.ok)throw Error('Unavailable');const remote=await r.json() as Config;if(!editorReceived)config=remote;if(!config)return;if(!countryChosen&&config.country&&getCountries().includes(config.country as CountryCode)){country=config.country as CountryCode;const selector=$<HTMLSelectElement>('#countryCode');if(selector){selector.value=country;$<HTMLInputElement>('#mobile')?.dispatchEvent(new Event('input'))}}}catch{config=undefined}finally{configLoaded=true;enhance();applySettings();updateState()}
 }
-const style=document.createElement('style');style.textContent='.photo-picker{grid-column:1/-1}.photo-preview{display:block;width:110px;height:110px;object-fit:cover;border-radius:12px;margin:10px 0}.photo-status{color:var(--sub)}.site-announcement{text-align:center;padding:12px;background:#f2d59b;color:#173d2e}.custom-fee{display:block;font-size:36px;margin:16px 0}.admission-result{white-space:pre-wrap}.country-phone{display:grid;grid-template-columns:minmax(105px,1fr) minmax(0,1.4fr);gap:7px;direction:ltr}.country-phone select,.country-phone input{min-width:0;width:100%}.country-phone select{font-size:.86rem}';document.head.append(style);
+const style=document.createElement('style');style.textContent='.photo-picker{grid-column:1/-1}.photo-preview{display:block;width:110px;height:110px;object-fit:cover;border-radius:12px;margin:10px 0}.photo-status{color:var(--sub)}.site-announcement{text-align:center;padding:12px;background:#f2d59b;color:#173d2e}.custom-fee{display:block;font-size:36px;margin:16px 0}.admission-result{white-space:pre-wrap}.country-phone{display:grid;grid-template-columns:minmax(105px,1fr) minmax(0,1.4fr);gap:7px;direction:ltr}.country-phone select,.country-phone input{min-width:0;width:100%}.country-phone select{font-size:.86rem}.selected-fee{grid-column:1/-1;padding:10px;border:1px solid var(--line);border-radius:10px;font-weight:700}.plan-prices{display:grid;gap:12px;margin:12px 0}.fee-plan{padding:14px;border-radius:12px;border:1px solid var(--line);background:var(--panel)}.fee-plan p{margin:5px 0 12px}.fee-plan .btn{margin-top:12px;width:100%}.fee-plan strong{font-size:1.7rem}.both-plan{border-color:#c49b52}.hero-price .both-hero{font-size:inherit}';document.head.append(style);
 enhance();void refresh();
 const root=$('#app');if(root)new MutationObserver(()=>enhance()).observe(root,{childList:true});
 

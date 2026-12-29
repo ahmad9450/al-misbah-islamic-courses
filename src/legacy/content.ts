@@ -1,6 +1,6 @@
 const hi={
 "Limited seats · Offer ends 31 January 2027":"सीटें सीमित हैं · ऑफ़र 31 जनवरी 2027 तक",
-"Regular fee from 1 February 2027 — ₹2,500":"1 फ़रवरी 2027 से पूरी फ़ीस ₹2,500",
+"Regular fee from 1 February 2027 — ₹2,999":"1 फ़रवरी 2027 से पूरी फ़ीस ₹2,999",
 "Assalamu Alaikum, I would like to enquire about the 30-Day Islamic Foundation Course.":"अस्सलामु अलैकुम, मुझे 30 दिन के इस्लामी कोर्स में दाख़िले की जानकारी चाहिए।",
 "Assalamu Alaikum, please share the Zoom class passcode and joining details for Al Misbah.":"अस्सलामु अलैकुम, कृपया ज़ूम क्लास का पासकोड और जुड़ने का तरीक़ा बताएं।",
 "WhatsApp only":"सिर्फ़ व्हाट्सऐप","Course fees":"कोर्स की फ़ीस","Curriculum":"क्या पढ़ेंगे","Overview":"परिचय","FAQs":"सवाल","Light mode":"लाइट मोड","Dark mode":"डार्क मोड","WhatsApp":"व्हाट्सऐप",
