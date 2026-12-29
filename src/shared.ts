@@ -44,6 +44,14 @@ export const regularPrice=(batch:string)=>batch==='Both'?2999:1499;
 export const savingsFor=(batch:string,fee:number)=>Math.max(0,regularPrice(batch)-fee);
 export const feeQuote=(s:Pick<SiteSettings,'fee'|'singleFee'>,date:Date,batch:string)=>{const fee=feeAt(s,date,batch),regular=regularPrice(batch),savings=savingsFor(batch,fee);return {fee,regular,savings,discountPercent:Math.round(100*savings/regular)}};
 export type Receipt={id:string;amount:number;date:string;reference:string;voided?:boolean};
-export type Finance={fee?:number;discount?:number;receipts?:Receipt[]};
+export type Finance={fee?:number;discount?:number;receipts?:Receipt[];paymentFinalizedAt?:string|Date|null};
 export const received=(s:Finance)=>(s.receipts||[]).filter(r=>!r.voided).reduce((sum,r)=>sum+r.amount,0);
 export const due=(s:Finance)=>Math.max(0,(s.fee??0)-(s.discount??0)-received(s));
+
+
+// Display reference is separate from the internal UUID used by the photo and payment tables.
+export function studentCode(name:string,id:string){const prefix=Array.from(name.normalize('NFC').toUpperCase().replace(/[^\p{L}\p{M}\p{N}]/gu,'')).slice(0,4).join('')||'STU';return prefix+'-'+id.replace(/-/g,'').slice(-10).toUpperCase()}
+export const paymentState=(s:Finance)=>s.paymentFinalizedAt?'Finalized':s.fee===undefined?'Pending':due(s)===0?'Paid':received(s)>0?'Partial':'Pending';
+export const financeLocked=(s:Finance)=>!!s.paymentFinalizedAt;
+export const canFinalize=(s:Finance)=>s.fee!==undefined&&due(s)===0&&!financeLocked(s);
+export const SUCCESS_STORAGE='almisbah-application-confirmation-v1';

@@ -1,5 +1,5 @@
 // Direct admission only. No personal data is transmitted to WhatsApp.
-import {editableSections,feeAt,feeQuote,savingsFor,type SiteSettings} from './shared';
+import {editableSections,feeAt,feeQuote,savingsFor,SUCCESS_STORAGE,type SiteSettings} from './shared';
 import {getCountries,getCountryCallingCode,parsePhoneNumberFromString,type CountryCode} from 'libphonenumber-js';
 import {compress} from './photo';
 type Config=SiteSettings&{ready:boolean;country?:string};
@@ -84,7 +84,8 @@ function enhance(){
  submitting=true;updateState();
  try{
   const f=new FormData();for(const id of ['student','age','guardian','mobile','city','education','language','batch','email','permission','agree']){const n=$<HTMLInputElement|HTMLSelectElement>('#'+id);if(!n||n.disabled)continue;let value=n.value;if(id==='mobile')value=parse()?.number||'';if(id==='age')value=['Under 18','18 or older'][Number(value)];if(id==='language')value=['Urdu','Hindi','English'][Number(value)];if(id==='batch')value=['Afternoon','Night','Both'][Number(value)];if(n instanceof HTMLInputElement&&n.type==='checkbox')value=String(n.checked);f.set(id,value)}
-  f.set('photo',photo,'profile.jpg');const r=await fetch('/api/register',{method:'POST',body:f});const result=await r.json();if(r.status!==201||typeof result.id!=='string')throw Error(result.error||'Submission failed. Please retry.');registrationId=result.id;const confirmedBatch=typeof result.batch==='string'?result.batch:String(f.get('batch'));const confirmedFee=typeof result.fee==='number'?result.fee:feeAt(config!,new Date(),confirmedBatch);confirmation={fee:confirmedFee,batch:confirmedBatch,savings:typeof result.savings==='number'?result.savings:savingsFor(confirmedBatch,confirmedFee)};photo=undefined;if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl='';updateState();$('#review')?.focus();
+  f.set('photo',photo,'profile.jpg');const r=await fetch('/api/register',{method:'POST',body:f});const result=await r.json();if(r.status!==201||typeof result.id!=='string')throw Error(result.error||'Submission failed. Please retry.');registrationId=typeof result.studentCode==='string'?result.studentCode:result.id;const confirmedBatch=typeof result.batch==='string'?result.batch:String(f.get('batch'));const confirmedFee=typeof result.fee==='number'?result.fee:feeAt(config!,new Date(),confirmedBatch);confirmation={fee:confirmedFee,batch:confirmedBatch,savings:typeof result.savings==='number'?result.savings:savingsFor(confirmedBatch,confirmedFee)};photo=undefined;if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl='';updateState();$('#review')?.focus();
+  try{sessionStorage.setItem(SUCCESS_STORAGE,JSON.stringify({id:registrationId,...confirmation,contact:config?.contact||'916307133237',lang:document.documentElement.lang,dark:document.documentElement.classList.contains('dark')}));location.replace('/application-success/')}catch{/* Retain inline confirmation if session storage is unavailable. */}
  }catch(e){submitting=false;updateState();const target=$('#applicationStatus');if(target)target.textContent=(e as Error).message}finally{submitting=false;const button=$<HTMLButtonElement>('#submitAdmission');if(button)button.disabled=!config?.ready||!config.admissionOpen}
  };
  updateState();updatePlanPrice();updateFeeCard();
@@ -99,3 +100,4 @@ const root=$('#app');if(root)new MutationObserver(()=>enhance()).observe(root,{c
 
 if(previewMode){window.addEventListener('message',event=>{if(event.origin!==location.origin||event.source!==window.parent||event.data?.type!=='almisbah-editor')return;editorReceived=true;config={...event.data.settings,ready:true,country:'IN'};applySettings();updateState();if(event.data.anchor==='about')$('#about')?.click();else if(event.data.anchor){const dialog=$<HTMLDialogElement>('dialog');if(dialog?.open)dialog.close();document.querySelector(event.data.anchor)?.scrollIntoView({block:'start'});}});window.parent.postMessage({type:'almisbah-ready'},location.origin)}
 document.addEventListener('click',event=>{if((event.target as Element).closest('#about,[data-topic],#privacy'))queueMicrotask(()=>applySettings())});
+

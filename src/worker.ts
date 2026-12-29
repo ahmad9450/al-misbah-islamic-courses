@@ -1,9 +1,9 @@
 import {createOwnerAuth,ensureAuthIndexes} from './auth';
 import {MongoClient, MongoServerError, type Db, type Collection} from 'mongodb';
 import {neon} from '@neondatabase/serverless';
-import {PHOTO_LIMIT,MAX_STORAGE,statuses,defaults,validatedSettings,normalizePhone,validPhone,idPattern,type Status,type SiteSettings,type Finance,feeAt,received,regularPrice,savingsFor} from './shared';
+import {PHOTO_LIMIT,MAX_STORAGE,statuses,defaults,validatedSettings,normalizePhone,validPhone,idPattern,type Status,type SiteSettings,type Finance,feeAt,received,regularPrice,savingsFor,studentCode,financeLocked,canFinalize} from './shared';
 interface Env {ASSETS:Fetcher;MONGODB_URI?:string;DATABASE_URL?:string;ADMIN_EMAIL?:string;ADMIN_PASSWORD?:string;SESSION_SECRET?:string}
-type Student=Finance&{_id:string;student:string;age:string;guardian:string;mobile:string;city:string;education:string;language:string;batch:string;email:string;consent:boolean;guardianConsent:boolean;privacyVersion?:string;status:Status;createdAt:Date;updatedAt:Date};
+type Student=Finance&{_id:string;studentCode?:string;student:string;age:string;guardian:string;mobile:string;city:string;education:string;language:string;batch:string;email:string;consent:boolean;guardianConsent:boolean;privacyVersion?:string;status:Status;createdAt:Date;updatedAt:Date};
 type SettingDoc={_id:string;value:SiteSettings};
 type Issue={name:string;message:string};
 const cleanUri=(v:string|undefined)=>{let s=(v||'').trim().replace(/^(?:psql\s+|(?:MONGODB_URI|DATABASE_URL)\s*=\s*)/i,'').trim();if((s.startsWith("'")&&s.endsWith("'"))||(s.startsWith('"')&&s.endsWith('"')))s=s.slice(1,-1);return s.trim()};
@@ -59,7 +59,8 @@ async function register(req:Request,db:Db,env:Env){
  const language=textField(f,'language'),batch=textField(f,'batch');
  if(!['Urdu','Hindi','English'].includes(language)||!['Afternoon','Night','Both','Either'].includes(batch))throw new ApiError(400,'Invalid selection');
  const id=crypto.randomUUID(),now=new Date();const doc:Student={_id:id,student:textField(f,'student'),age,guardian:age==='Under 18'?textField(f,'guardian'):'',mobile,city:textField(f,'city'),education:textField(f,'education'),language,batch,email,consent,guardianConsent,privacyVersion:'2026-12-29-v2',fee:feeAt(site,now,batch),discount:0,receipts:[],status:'pending',createdAt:now,updatedAt:now};
- const confirmation={id,status:'pending',batch,fee:doc.fee!,regularFee:regularPrice(batch),savings:savingsFor(batch,doc.fee!)};
+ doc.studentCode=studentCode(doc.student,id);
+ const confirmation={id,studentCode:doc.studentCode,status:'pending',batch,fee:doc.fee!,regularFee:regularPrice(batch),savings:savingsFor(batch,doc.fee!)};
  let sql:ReturnType<typeof pg>;try{sql=await ensurePhotos(env)}catch(e){console.error('Neon photo storage initialization failed',{kind:e instanceof Error?e.name:'unknown'});throw new ApiError(503,'Photo storage is temporarily unavailable. Please retry.')}
  const result=await sql`INSERT INTO student_photos(student_id,mime,bytes,size_bytes) SELECT ${id}::uuid,'image/jpeg',decode(${photoBytes(a)},'hex'),${a.length} WHERE (SELECT COALESCE(sum(size_bytes),0) FROM student_photos)+${a.length} <= ${MAX_STORAGE} RETURNING student_id`;
  if(result.length!==1)throw new ApiError(507,'Photo storage is full. Contact Al Misbah.');
@@ -71,7 +72,7 @@ async function api(req:Request,env:Env){
  if(method!=='GET'&&req.headers.get('Origin')!==url.origin)throw new ApiError(403,'Invalid request origin');
  env=normalizeEnv(env);
  const issues=configIssues(env),ready=issues.length===0;
- if(path==='/api/health'&&method==='GET')return json({ready,issues,auth:'better-auth',authIndexRevision:2,dashboardVersion:22,pricingRevision:2,successRevision:1,feeCardRevision:3,roadmapRevision:1});
+ if(path==='/api/health'&&method==='GET')return json({ready,issues,auth:'better-auth',authIndexRevision:2,dashboardVersion:23,pricingRevision:2,successRevision:2,feeCardRevision:3,roadmapRevision:1,paymentRevision:2});
  if(path.startsWith('/api/auth/'))throw new ApiError(404,'Not found');
  if(path.startsWith('/api/admin/')&&path!=='/api/admin/login'&&!req.headers.get('Cookie'))throw new ApiError(401,'Please sign in');
  if(!ready){if(path==='/api/settings'&&method==='GET')return json({ready:false,...defaults});console.warn('Setup incomplete',issues.map(i=>i.name));throw new ApiError(503,'Registration or login setup is incomplete. Check Cloudflare Secrets.')}
@@ -114,26 +115,28 @@ async function api(req:Request,env:Env){
   }
   if(path==='/api/admin/students'&&method==='GET'){
    const page=Math.max(1,Math.min(10000,Number(url.searchParams.get('page'))||1)),q=(url.searchParams.get('q')||'').trim().slice(0,80),status=url.searchParams.get('status');
-   const filter:Record<string,unknown>={};if(statuses.includes(status as Status))filter.status=status;if(q){const escaped=q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');filter.$or=['student','mobile','city','email','_id'].map(k=>({[k]:{$regex:escaped,$options:'i'}}))}
-   const s=students(db);const [total,items]=await Promise.all([s.countDocuments(filter),s.find(filter).sort({createdAt:-1}).skip((page-1)*50).limit(50).toArray()]);return json({items,total,page});
+   const filter:Record<string,unknown>={};if(statuses.includes(status as Status))filter.status=status;if(q){const escaped=q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');filter.$or=['student','mobile','city','email','_id','studentCode'].map(k=>({[k]:{$regex:escaped,$options:'i'}}));const codeSuffix=q.match(/-([a-f0-9]{10})$/i);if(codeSuffix)(filter.$or as unknown[]).push({_id:{$regex:codeSuffix[1]+'$',$options:'i'}})}
+   const s=students(db);const [total,items]=await Promise.all([s.countDocuments(filter),s.find(filter).sort({createdAt:-1}).skip((page-1)*50).limit(50).toArray()]);return json({items:items.map(x=>({...x,studentCode:x.studentCode||studentCode(x.student,x._id)})),total,page});
   }
   if(path==='/api/admin/payments'&&method==='GET'){
    const s=students(db);
    const [stats]=await s.aggregate([{$project:{fee:{$ifNull:['$fee',0]},discount:{$ifNull:['$discount',0]},status:1,paid:{$sum:{$map:{input:{$filter:{input:{$ifNull:['$receipts',[]]},as:'r',cond:{$ne:['$$r.voided',true]}}},as:'r',in:'$$r.amount'}}}}},{$group:{_id:null,received:{$sum:'$paid'},discount:{$sum:'$discount'},outstanding:{$sum:{$cond:[{$eq:['$status','approved']},{$max:[0,{$subtract:[{$subtract:['$fee','$discount']},'$paid']}]},0]}}}}]).toArray();
    const months=await s.aggregate([{$unwind:'$receipts'},{$match:{'receipts.voided':{$ne:true}}},{$group:{_id:{$substrBytes:['$receipts.date',0,7]},amount:{$sum:'$receipts.amount'}}},{$sort:{_id:1}}]).toArray();
    const recent=await s.aggregate([{$unwind:'$receipts'},{$sort:{'receipts.date':-1}},{$limit:100},{$project:{student:1,receipt:'$receipts'}}]).toArray();
-   return json({received:stats?.received||0,discount:stats?.discount||0,outstanding:stats?.outstanding||0,months,recent});
+   const states=await s.aggregate([{$project:{fee:1,discount:{$ifNull:['$discount',0]},paymentFinalizedAt:1,paid:{$sum:{$map:{input:{$filter:{input:{$ifNull:['$receipts',[]]},as:'r',cond:{$ne:['$$r.voided',true]}}},as:'r',in:'$$r.amount'}}}}},{$project:{state:{$switch:{branches:[{case:{$ne:[{$ifNull:['$paymentFinalizedAt',null]},null]},then:'Finalized'},{case:{$eq:[{$ifNull:['$fee',null]},null]},then:'Pending'},{case:{$lte:[{$subtract:[{$subtract:['$fee','$discount']},'$paid']},0]},then:'Paid'},{case:{$gt:['$paid',0]},then:'Partial'}],default:'Pending'}}}},{$group:{_id:'$state',count:{$sum:1}}}]).toArray();
+   return json({received:stats?.received||0,discount:stats?.discount||0,outstanding:stats?.outstanding||0,months,recent,states});
   }
   const fm=path.match(/^\/api\/admin\/students\/([^/]+)\/finance$/);
   if(fm&&idPattern.test(fm[1])&&method==='PATCH'){
-   const s=students(db),student=await s.findOne({_id:fm[1]});if(!student)throw new ApiError(404,'Student not found');
+   const s=students(db),student=await s.findOne({_id:fm[1]});if(!student)throw new ApiError(404,'Student not found');if(financeLocked(student))throw new ApiError(409,'Payment has been finalized and cannot be changed.');
    const v=await req.json() as Record<string,unknown>,amount=(n:unknown)=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0&&n<=9999999;
-   let fee=student.fee??feeAt(await getSettings(db),new Date(student.createdAt),student.batch),discount=student.discount??0,receipts=student.receipts||[];
-   if(v.action==='price'){if(!amount(v.fee)||!amount(v.discount))throw new ApiError(400,'Enter valid whole rupee amounts');fee=v.fee as number;discount=v.discount as number;if(discount>fee||fee-discount<received(student))throw new ApiError(400,'Net fee cannot be less than received payments');}
+   let fee=student.fee??feeAt(await getSettings(db),new Date(student.createdAt),student.batch),discount=student.discount??0,receipts=student.receipts||[],batch=student.batch,paymentFinalizedAt=student.paymentFinalizedAt;
+   if(v.action==='price'){if(!amount(v.fee)||!amount(v.discount))throw new ApiError(400,'Enter valid whole rupee amounts');fee=v.fee as number;discount=v.discount as number;if(v.batch!==undefined){if(typeof v.batch!=='string'||!['Afternoon','Night','Both','Either'].includes(v.batch))throw new ApiError(400,'Invalid batch');batch=v.batch;}if(discount>fee||fee-discount<received(student))throw new ApiError(400,'Net fee cannot be less than received payments');}
    else if(v.action==='receipt'){const date=String(v.date??''),reference=String(v.reference??'').trim(),today=new Date(Date.now()+19800000).toISOString().slice(0,10);if(!amount(v.amount)||!(Number(v.amount)>0)||!/^\d{4}-\d{2}-\d{2}$/.test(date)||isNaN(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date||date>today||reference.length>100||receipts.length>=200)throw new ApiError(400,'Enter a valid amount, payment date and reference');if(Number(v.amount)>fee-discount-received(student))throw new ApiError(400,'Payment exceeds remaining fee');receipts=[...receipts,{id:crypto.randomUUID(),amount:Number(v.amount),date,reference}];}
    else if(v.action==='void'){if(typeof v.id!=='string'||!receipts.some(r=>r.id===v.id&&!r.voided))throw new ApiError(400,'Receipt not found');receipts=receipts.map(r=>r.id===v.id?{...r,voided:true}:r);}
+   else if(v.action==='finalize'){if(!canFinalize({...student,fee,discount,receipts}))throw new ApiError(400,'Clear the balance before finalizing.');paymentFinalizedAt=new Date();}
    else throw new ApiError(400,'Unknown finance action');
-   const r=await s.updateOne({_id:student._id,updatedAt:student.updatedAt},{$set:{fee,discount,receipts,updatedAt:new Date()}});if(!r.matchedCount)throw new ApiError(409,'Record changed. Refresh and retry.');return json({ok:true});
+   const r=await s.updateOne({_id:student._id,updatedAt:student.updatedAt,paymentFinalizedAt:{$eq:null}},{$set:{fee,discount,receipts,batch,...(paymentFinalizedAt?{paymentFinalizedAt}:{}),updatedAt:new Date()}});if(!r.matchedCount)throw new ApiError(409,'Record changed. Refresh and retry.');return json({ok:true});
   }
   const m=path.match(/^\/api\/admin\/students\/([^/]+)(\/photo)?$/);
   if(m&&idPattern.test(m[1])){
@@ -143,7 +146,7 @@ async function api(req:Request,env:Env){
     const body=Uint8Array.from((String(photo.hex).match(/.{2}/g)||[]).map(n=>parseInt(n,16)));
     return new Response(body,{headers:{'Content-Type':'image/jpeg','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Disposition':(url.searchParams.has('download')?'attachment':'inline')+'; filename="student-'+id+'.jpg"'}});
    }
-   if(!m[2]&&method==='DELETE'){const student=await students(db).findOne({_id:id});if(student&&received(student)>0)throw new ApiError(409,'Void recorded payments before deleting this application');const sql=pg(env);await sql`DELETE FROM student_photos WHERE student_id=${id}::uuid`;await students(db).deleteOne({_id:id});return json({ok:true})}
+   if(!m[2]&&method==='DELETE'){const student=await students(db).findOne({_id:id});if(student&&financeLocked(student))throw new ApiError(409,'Finalized payment records cannot be deleted');if(student&&received(student)>0)throw new ApiError(409,'Void recorded payments before deleting this application');if(!student)throw new ApiError(404,'Student not found');const removed=await students(db).deleteOne({_id:id,updatedAt:student.updatedAt,paymentFinalizedAt:{$eq:null}});if(!removed.deletedCount)throw new ApiError(409,'Record changed. Refresh and retry.');const sql=pg(env);await sql`DELETE FROM student_photos WHERE student_id=${id}::uuid`;return json({ok:true})}
    if(!m[2]&&method==='PATCH'){const v=await req.json() as {status:Status};if(!statuses.includes(v.status))throw new ApiError(400,'Invalid status');const r=await students(db).updateOne({_id:id},{$set:{status:v.status,updatedAt:new Date()}});if(!r.matchedCount)throw new ApiError(404,'Student not found');return json({ok:true})}
   }
   if(path==='/api/admin/hero-image'&&method==='PUT'){
@@ -162,3 +165,4 @@ export default {async fetch(req:Request,env:Env):Promise<Response>{
  try{if(new URL(req.url).pathname.startsWith('/api/'))return await api(req,env);return await env.ASSETS.fetch(req)}
  catch(e){if(e instanceof ApiError)return json({error:e.message},e.status);console.error('Request failed',{kind:e instanceof Error?e.name:'unknown',code:e instanceof MongoServerError?e.code:undefined});return json({error:'Service temporarily unavailable. Please try again.'},503)}
 }};
+
