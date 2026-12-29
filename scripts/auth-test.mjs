@@ -6,7 +6,14 @@ import {unlink} from 'node:fs/promises';
 const filename='.auth-test-build.mjs';
 await build({entryPoints:['src/auth.ts'],outfile:filename,bundle:true,platform:'node',format:'esm',packages:'external'});
 try{
- const {authOptions}=await import('../'+filename);
+ const {authOptions,ensureAuthIndexes}=await import('../'+filename);
+ const existing={auth_user:[{name:'email_1',key:{email:1},unique:true}],auth_session:[{name:'auth_session_token_uidx',key:{token:1},unique:true},{name:'expiresAt_1',key:{expiresAt:1},expireAfterSeconds:0}]};
+ let creations=0;const mockDB={collection(name){return {listIndexes:()=>({toArray:async()=>existing[name]}),createIndex:async()=>{creations++;throw Error('Equivalent index must be reused')}}}};
+ await ensureAuthIndexes(mockDB);assert.equal(creations,0);
+ const missing={auth_user:[],auth_session:[]};const freshDB={collection(name){return {listIndexes:()=>({toArray:async()=>missing[name]}),createIndex:async(key,options)=>{missing[name].push({key,...options});creations++}}}};
+ await ensureAuthIndexes(freshDB);assert.equal(creations,3);
+ await ensureAuthIndexes(freshDB);assert.equal(creations,3);
+ console.log('PASS: MongoDB index setup is idempotent and reuses alternate names');
  const owner='owner@example.test',origin='https://example.test',secret='local-test-only-random-secret-0123456789';
  const data={auth_user:[],auth_session:[],auth_account:[],auth_verification:[]};
  const auth=betterAuth({...authOptions(owner,secret,origin),database:memoryAdapter(data)});

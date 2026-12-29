@@ -2,7 +2,7 @@ import {betterAuth, type BetterAuthOptions, type BetterAuthPlugin} from 'better-
 import {createAuthEndpoint, APIError} from 'better-auth/api';
 import {setSessionCookie} from 'better-auth/cookies';
 import {mongodbAdapter} from '@better-auth/mongo-adapter';
-import type {Db,MongoClient} from 'mongodb';
+import {MongoServerError,type Db,type MongoClient} from 'mongodb';
 
 // Only the server can call this endpoint. The public Worker exposes no /api/auth routes.
 // The existing owner password is verified against a Cloudflare Secret before invocation.
@@ -57,10 +57,28 @@ export function createOwnerAuth(db:Db,client:MongoClient,owner:string,secret:str
  });
 }
 
+// The adapter may already have created its own named indexes. MongoDB rejects
+// creating the same key/options again under a different name. Check and reuse
+// equivalent indexes rather than deleting any data or rebuilding valid indexes.
+async function ensureUniqueIndex(db:Db,collectionName:string,field:string){
+ const c=db.collection(collectionName);
+ const exists=async()=>{
+  try{return (await c.listIndexes().toArray()).some(i=>Object.keys(i.key).length===1&&i.key[field]===1&&i.unique===true&&!i.partialFilterExpression&&!i.sparse)}
+  catch(e){if(e instanceof MongoServerError&&e.code===26)return false;throw e}
+ };
+ if(await exists())return;
+ try{await c.createIndex({[field]:1},{name:collectionName+'_'+field+'_uidx',unique:true})}
+ catch(e){if(!await exists())throw e}
+}
 export async function ensureAuthIndexes(db:Db){
- await Promise.all([
-  db.collection('auth_user').createIndex({email:1},{unique:true}),
-  db.collection('auth_session').createIndex({token:1},{unique:true}),
-  db.collection('auth_session').createIndex({expiresAt:1},{expireAfterSeconds:0}),
- ]);
+ await ensureUniqueIndex(db,'auth_user','email');
+ await ensureUniqueIndex(db,'auth_session','token');
+ // Sessions are always expiry-checked by Better Auth. TTL cleanup is optional;
+ // an existing differently named TTL index must never prevent owner sign-in.
+ const c=db.collection('auth_session');
+ try{
+  const indexes=await c.listIndexes().toArray();
+  if(!indexes.some(i=>i.key.expiresAt===1&&Object.keys(i.key).length===1&&i.expireAfterSeconds===0))
+   await c.createIndex({expiresAt:1},{expireAfterSeconds:0});
+ }catch(e){console.warn('Session TTL maintenance unavailable',{code:e instanceof MongoServerError?e.code:undefined})}
 }

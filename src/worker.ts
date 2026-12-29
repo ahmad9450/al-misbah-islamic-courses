@@ -1,5 +1,5 @@
 import {createOwnerAuth,ensureAuthIndexes} from './auth';
-import {MongoClient, type Db, type Collection} from 'mongodb';
+import {MongoClient, MongoServerError, type Db, type Collection} from 'mongodb';
 import {neon} from '@neondatabase/serverless';
 import {PHOTO_LIMIT,MAX_STORAGE,statuses,defaults,validatedSettings,normalizePhone,validPhone,idPattern,type Status,type SiteSettings} from './shared';
 interface Env {ASSETS:Fetcher;MONGODB_URI?:string;DATABASE_URL?:string;ADMIN_EMAIL?:string;ADMIN_PASSWORD?:string;SESSION_SECRET?:string}
@@ -70,7 +70,7 @@ async function api(req:Request,env:Env){
  if(method!=='GET'&&req.headers.get('Origin')!==url.origin)throw new ApiError(403,'Invalid request origin');
  env=normalizeEnv(env);
  const issues=configIssues(env),ready=issues.length===0;
- if(path==='/api/health'&&method==='GET')return json({ready,issues,auth:'better-auth'});
+ if(path==='/api/health'&&method==='GET')return json({ready,issues,auth:'better-auth',authIndexRevision:2});
  if(path.startsWith('/api/auth/'))throw new ApiError(404,'Not found');
  if(path.startsWith('/api/admin/')&&path!=='/api/admin/login'&&!req.headers.get('Cookie'))throw new ApiError(401,'Please sign in');
  if(!ready){if(path==='/api/settings'&&method==='GET')return json({ready:false,...defaults});console.warn('Setup incomplete',issues.map(i=>i.name));throw new ApiError(503,'Registration or login setup is incomplete. Check Cloudflare Secrets.')}
@@ -87,18 +87,19 @@ async function api(req:Request,env:Env){
   }
   if(path==='/api/register'&&method==='POST')return await register(req,db,env);
   if(!path.startsWith('/api/admin/'))throw new ApiError(404,'Not found');
-  const ownerAuth=createOwnerAuth(db,client,env.ADMIN_EMAIL!,env.SESSION_SECRET!,url.origin);
   if(path==='/api/admin/login'&&method==='POST'){
-   await throttle(db,req,env,'login',6,15*60000);
+   await throttle(db,req,env,'login-v2',6,15*60000);
    const v=await req.json() as {email?:string;password?:string};
    const [emailOK,passwordOK]=await Promise.all([equal(typeof v.email==='string'?v.email.trim().toLowerCase():'',env.ADMIN_EMAIL!),equal(typeof v.password==='string'&&v.password.length<=512?v.password:'',env.ADMIN_PASSWORD!)]);
    if(!emailOK||!passwordOK){console.warn('Admin sign-in rejected');throw new ApiError(401,'Invalid sign-in details')}
-   await ensureAuthIndexes(db);
+   try{await ensureAuthIndexes(db)}catch(e){console.error('Auth index setup failed',{kind:e instanceof Error?e.name:'unknown',code:e instanceof MongoServerError?e.code:undefined});throw new ApiError(503,'Admin session indexes could not be prepared. Check database index permissions.')}
+   const ownerAuth=createOwnerAuth(db,client,env.ADMIN_EMAIL!,env.SESSION_SECRET!,url.origin);
    const response=await ownerAuth.api.ownerSignIn({headers:req.headers,asResponse:true});
    if(!response.ok)throw new ApiError(503,'Could not create an admin session. Check database permissions.');
    console.info('Admin sign-in accepted');
    response.headers.set('Cache-Control','no-store');return response;
   }
+  const ownerAuth=createOwnerAuth(db,client,env.ADMIN_EMAIL!,env.SESSION_SECRET!,url.origin);
   const session=await ownerAuth.api.getSession({headers:req.headers});
   if(!session||session.user.email!==env.ADMIN_EMAIL)throw new ApiError(401,'Please sign in');
   if(path==='/api/admin/logout'&&method==='POST'){const response=await ownerAuth.api.signOut({headers:req.headers,asResponse:true});response.headers.set('Cache-Control','no-store');return response}
@@ -140,5 +141,5 @@ async function api(req:Request,env:Env){
 }
 export default {async fetch(req:Request,env:Env):Promise<Response>{
  try{if(new URL(req.url).pathname.startsWith('/api/'))return await api(req,env);return await env.ASSETS.fetch(req)}
- catch(e){if(e instanceof ApiError)return json({error:e.message},e.status);console.error('Request failed',e instanceof Error?e.name:'unknown');return json({error:'Service temporarily unavailable. Please try again.'},503)}
+ catch(e){if(e instanceof ApiError)return json({error:e.message},e.status);console.error('Request failed',{kind:e instanceof Error?e.name:'unknown',code:e instanceof MongoServerError?e.code:undefined});return json({error:'Service temporarily unavailable. Please try again.'},503)}
 }};
