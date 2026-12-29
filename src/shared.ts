@@ -31,7 +31,7 @@ export const editableSections=[
  ...[1,2,3].flatMap(i=>[['reason'+i+'Title','Curriculum','Benefit '+i+' title','.reasons>div:nth-child('+i+') h3'],['reason'+i+'Text','Curriculum','Benefit '+i+' description','.reasons>div:nth-child('+i+') p']]),
  ['topicsTitle','Curriculum','Curriculum heading','#topics h2'],
  ...Array.from({length:7},(_,i)=>[['topic'+i+'Title','Curriculum','Lesson '+(i+1)+' title','#topics .grid>article:nth-child('+(i+1)+') h3'],['topic'+i+'Text','Curriculum','Lesson '+(i+1)+' description','#topics .grid>article:nth-child('+(i+1)+') p']]).flat(),
- ['roadmapTitle','Schedule','Learning plan heading','#roadmap h2'],['roadmapDescription','Schedule','Plan introduction','#roadmap>p'],['qaTitle','Schedule','Q&A heading','.daily-qa h3'],['qaText','Schedule','Q&A details','.daily-qa p'],
+ ['roadmapTitle','Schedule','Learning plan heading','#roadmap h2'],['roadmapDescription','Schedule','Plan introduction','#roadmap>p'],...Array.from({length:7},(_,i)=>[['roadmap'+i+'Title','Schedule','Days '+['1–5','6–10','11–15','16–19','20–23','24–27','28–30'][i]+' topic','#roadmap .roadmap-stage:nth-child('+(i+1)+') h3'],['roadmap'+i+'Text','Schedule','Days '+['1–5','6–10','11–15','16–19','20–23','24–27','28–30'][i]+' introduction','#roadmap .roadmap-stage:nth-child('+(i+1)+') p']]).flat(),['qaTitle','Schedule','Q&A heading','.daily-qa h3'],['qaText','Schedule','Q&A details','.daily-qa p'],
  ['feeHeading','Fees','Fee section heading','#fees .split>div:first-child h2'],['feeDescription','Fees','Fee introduction','#fees .split>div:first-child p'],
  ['admissionTitle','Admissions','Application heading','#admission h2'],['admissionSubtitle','Admissions','Application subtitle','#admission .center>p'],
  ['faqTitle','FAQ','FAQ heading','#faq h2'],
