@@ -1,0 +1,112 @@
+import {MongoClient, type Db, type Collection} from 'mongodb';
+import {neon} from '@neondatabase/serverless';
+import {PHOTO_LIMIT,MAX_STORAGE,statuses,defaults,validatedSettings,normalizePhone,validPhone,idPattern,type Status,type SiteSettings} from './shared';
+interface Env {ASSETS:Fetcher;MONGODB_URI?:string;DATABASE_URL?:string;ADMIN_EMAIL?:string;ADMIN_PASSWORD?:string;SESSION_SECRET?:string}
+type Student={_id:string;student:string;age:string;guardian:string;mobile:string;city:string;education:string;language:string;batch:string;email:string;consent:boolean;guardianConsent:boolean;status:Status;createdAt:Date;updatedAt:Date};
+type SettingDoc={_id:string;value:SiteSettings};
+const configured=(e:Env)=>!!(e.MONGODB_URI&&e.DATABASE_URL&&e.ADMIN_EMAIL&&e.ADMIN_PASSWORD&&e.ADMIN_PASSWORD.length>=16&&e.SESSION_SECRET&&e.SESSION_SECRET.length>=32);
+const json=(data:unknown,status=200,headers:HeadersInit={})=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers}});
+class ApiError extends Error{constructor(public status:number,message:string){super(message)}}
+async function connect(env:Env):Promise<MongoClient>{
+ const client=new MongoClient(env.MONGODB_URI!,{maxPoolSize:2,minPoolSize:0,serverSelectionTimeoutMS:8000,connectTimeoutMS:8000});
+ try{await client.connect();return client}catch(e){await client.close();throw e}
+}
+const students=(db:Db):Collection<Student>=>db.collection<Student>('students');
+const settings=(db:Db)=>db.collection<SettingDoc>('settings');
+const pg=(env:Env)=>neon(env.DATABASE_URL!);
+async function ensurePhotos(env:Env){const sql=pg(env);await sql`CREATE TABLE IF NOT EXISTS student_photos (student_id uuid PRIMARY KEY, mime text NOT NULL CHECK (mime='image/jpeg'), bytes bytea NOT NULL, size_bytes integer NOT NULL CHECK(size_bytes<=120000), created_at timestamptz NOT NULL DEFAULT now())`;await sql`CREATE TABLE IF NOT EXISTS public_site_image (id text PRIMARY KEY, bytes bytea NOT NULL, size_bytes integer NOT NULL CHECK(size_bytes<=120000))`;return sql}
+async function setup(db:Db,env:Env){await ensurePhotos(env);await students(db).createIndex({createdAt:-1});await students(db).createIndex({status:1,createdAt:-1});await db.collection('limits').createIndex({expiresAt:1},{expireAfterSeconds:0});}
+const bytes=(s:string)=>new TextEncoder().encode(s);
+const b64=(a:Uint8Array)=>btoa(String.fromCharCode(...a)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
+const unb64=(s:string)=>Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0));
+async function sign(value:string,secret:string){const key=await crypto.subtle.importKey('raw',bytes(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);return b64(new Uint8Array(await crypto.subtle.sign('HMAC',key,bytes(value))))}
+async function equal(a:string,b:string){const [x,y]=await Promise.all([crypto.subtle.digest('SHA-256',bytes(a)),crypto.subtle.digest('SHA-256',bytes(b))]);const u=new Uint8Array(x),v=new Uint8Array(y);let diff=0;for(let i=0;i<u.length;i++)diff|=u[i]^v[i];return diff===0}
+const cookie=(token:string,age:number)=>'almisbah_session='+token+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age='+age;
+async function auth(req:Request,env:Env){const token=req.headers.get('Cookie')?.match(/(?:^|; )almisbah_session=([^;]+)/)?.[1];if(!token)throw new ApiError(401,'Please sign in');const [body,sig,...extra]=token.split('.');if(extra.length||!body||!sig||body.length>1024||!(await equal(sig,await sign(body,env.SESSION_SECRET!))))throw new ApiError(401,'Please sign in');try{const p=JSON.parse(new TextDecoder().decode(unb64(body)));if(p.email!==env.ADMIN_EMAIL||Date.now()>=p.exp||typeof p.exp!=='number')throw Error();}catch{throw new ApiError(401,'Session expired')}}
+async function throttle(db:Db,req:Request,env:Env,kind:string,limit:number,windowMs:number){const now=Date.now(),ip=req.headers.get('CF-Connecting-IP')||'unknown';const key=await sign(kind+':'+Math.floor(now/windowMs)+':'+ip,env.SESSION_SECRET!);const r=await db.collection<{_id:string;n:number;expiresAt:Date}>('limits').findOneAndUpdate({_id:key},{$inc:{n:1},$setOnInsert:{expiresAt:new Date(now+2*windowMs)}},{upsert:true,returnDocument:'after'});if((r?.n||0)>limit)throw new ApiError(429,'Too many requests. Try again later.')}
+const textField=(f:FormData,k:string,max=80,required=true)=>{const raw=f.get(k);const s=typeof raw==='string'?raw.trim():'';if(s.length>max||(required&&!s))throw new ApiError(400,'Please check '+k);return s};
+const photoBytes=(arr:Uint8Array)=>Array.from(arr,b=>b.toString(16).padStart(2,'0')).join('');
+async function getSettings(db:Db){return (await settings(db).findOne({_id:'public'}))?.value||defaults}
+async function register(req:Request,db:Db,env:Env){
+ await throttle(db,req,env,'registration',12,3600000);
+ if(!(await getSettings(db)).admissionOpen)throw new ApiError(409,'Admissions are closed');
+ if(Number(req.headers.get('Content-Length')||0)>300000)throw new ApiError(413,'Photo is too large');
+ const f=await req.formData(),photo=f.get('photo');
+ if(!(photo instanceof File)||photo.type!=='image/jpeg'||photo.size>PHOTO_LIMIT||photo.size<4)throw new ApiError(400,'Upload a JPEG profile photo, up to 120 KB');
+ const a=new Uint8Array(await photo.arrayBuffer());
+ if(a[0]!==255||a[1]!==216||a[2]!==255||a[a.length-2]!==255||a[a.length-1]!==217)throw new ApiError(400,'Invalid JPEG photo');
+ const age=textField(f,'age'),guardianConsent=f.get('permission')==='true',consent=f.get('agree')==='true';
+ if(!['Under 18','18 or older'].includes(age)||!consent||(age==='Under 18'&&!guardianConsent))throw new ApiError(400,'Consent and age are required');
+ const mobile=normalizePhone(textField(f,'mobile'));if(!validPhone(mobile))throw new ApiError(400,'Check WhatsApp number');
+ const email=textField(f,'email',150,false);if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw new ApiError(400,'Invalid email address');
+ const language=textField(f,'language'),batch=textField(f,'batch');
+ if(!['Urdu','Hindi','English'].includes(language)||!['Afternoon','Night','Either'].includes(batch))throw new ApiError(400,'Invalid selection');
+ const id=crypto.randomUUID(),now=new Date();const doc:Student={_id:id,student:textField(f,'student'),age,guardian:age==='Under 18'?textField(f,'guardian'):'',mobile,city:textField(f,'city'),education:textField(f,'education'),language,batch,email,consent,guardianConsent,status:'pending',createdAt:now,updatedAt:now};
+ const sql=await ensurePhotos(env);
+ const result=await sql`INSERT INTO student_photos(student_id,mime,bytes,size_bytes) SELECT ${id}::uuid,'image/jpeg',decode(${photoBytes(a)},'hex'),${a.length} WHERE (SELECT COALESCE(sum(size_bytes),0) FROM student_photos)+${a.length} <= ${MAX_STORAGE} RETURNING student_id`;
+ if(result.length!==1)throw new ApiError(507,'Photo storage is full. Contact Al Misbah.');
+ try{await students(db).insertOne(doc)}catch(e){try{const existing=await students(db).findOne({_id:id});if(existing)return json({id,status:'pending'},201);await sql`DELETE FROM student_photos WHERE student_id=${id}::uuid`}catch{}throw e}
+ return json({id,status:'pending'},201);
+}
+async function api(req:Request,env:Env){
+ const url=new URL(req.url),path=url.pathname,method=req.method;
+ if(method!=='GET'&&req.headers.get('Origin')!==url.origin)throw new ApiError(403,'Invalid request origin');
+ if(path==='/api/health'&&method==='GET')return json({ready:configured(env)});
+ if(!configured(env)){if(path==='/api/settings'&&method==='GET')return json({ready:false,...defaults});throw new ApiError(503,'Database and admin secrets have not been configured yet')}
+ const client=await connect(env);const db=client.db('al_misbah');
+ try{
+  if(path==='/api/settings'&&method==='GET')return json({ready:true,...await getSettings(db)});
+  if(path==='/api/hero-image'&&method==='GET'){
+   const sql=await ensurePhotos(env);const [pic]=await sql`SELECT encode(bytes,'hex') AS hex FROM public_site_image WHERE id='hero'`;
+   if(!pic)throw new ApiError(404,'No custom image');
+   return new Response(Uint8Array.from((String(pic.hex).match(/.{2}/g)||[]).map(n=>parseInt(n,16))),{headers:{'Content-Type':'image/jpeg','Cache-Control':'public, max-age=60','X-Content-Type-Options':'nosniff'}});
+  }
+  if(path==='/api/register'&&method==='POST')return await register(req,db,env);
+  if(path==='/api/admin/login'&&method==='POST'){
+   await throttle(db,req,env,'login',6,15*60000);
+   const v=await req.json() as {email?:string;password?:string};
+   if(typeof v.email!=='string'||typeof v.password!=='string'||v.password.length>512||!(await equal(v.email.trim(),env.ADMIN_EMAIL!))||!(await equal(v.password,env.ADMIN_PASSWORD!)))throw new ApiError(401,'Invalid sign-in details');
+   const body=b64(bytes(JSON.stringify({email:env.ADMIN_EMAIL,exp:Date.now()+8*3600000,nonce:crypto.randomUUID()})));
+   return json({ok:true},200,{'Set-Cookie':cookie(body+'.'+await sign(body,env.SESSION_SECRET!),28800)});
+  }
+  if(!path.startsWith('/api/admin/'))throw new ApiError(404,'Not found');
+  await auth(req,env);
+  if(path==='/api/admin/logout'&&method==='POST')return json({ok:true},200,{'Set-Cookie':cookie('',0)});
+  if(path==='/api/admin/setup'&&method==='POST'){await setup(db,env);return json({ok:true})}
+  if(path==='/api/admin/summary'&&method==='GET'){
+   const s=students(db);const counts=await Promise.all([s.countDocuments(),...statuses.map(status=>s.countDocuments({status})),s.countDocuments({createdAt:{$gte:new Date(Date.now()-86400000)}})]);
+   const sql=await ensurePhotos(env);const [storage]=await sql`SELECT COALESCE(sum(size_bytes),0)::bigint AS photo_bytes,count(*)::int AS photos FROM student_photos`;
+   return json({total:counts[0],pending:counts[1],approved:counts[2],rejected:counts[3],today:counts[4],photoBytes:Number(storage.photo_bytes),photos:Number(storage.photos)});
+  }
+  if(path==='/api/admin/students'&&method==='GET'){
+   const page=Math.max(1,Math.min(10000,Number(url.searchParams.get('page'))||1)),q=(url.searchParams.get('q')||'').trim().slice(0,80),status=url.searchParams.get('status');
+   const filter:Record<string,unknown>={};if(statuses.includes(status as Status))filter.status=status;if(q){const escaped=q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');filter.$or=['student','mobile','city','email','_id'].map(k=>({[k]:{$regex:escaped,$options:'i'}}))}
+   const s=students(db);const [total,items]=await Promise.all([s.countDocuments(filter),s.find(filter).sort({createdAt:-1}).skip((page-1)*50).limit(50).toArray()]);return json({items,total,page});
+  }
+  const m=path.match(/^\/api\/admin\/students\/([^/]+)(\/photo)?$/);
+  if(m&&idPattern.test(m[1])){
+   const id=m[1];if(m[2]&&method==='GET'){
+    if(!await students(db).findOne({_id:id},{projection:{_id:1}}))throw new ApiError(404,'Student not found');
+    const sql=pg(env);const [photo]=await sql`SELECT encode(bytes,'hex') AS hex FROM student_photos WHERE student_id=${id}::uuid`;if(!photo)throw new ApiError(404,'Photo unavailable');
+    const body=Uint8Array.from((String(photo.hex).match(/.{2}/g)||[]).map(n=>parseInt(n,16)));
+    return new Response(body,{headers:{'Content-Type':'image/jpeg','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Disposition':(url.searchParams.has('download')?'attachment':'inline')+'; filename="student-'+id+'.jpg"'}});
+   }
+   if(!m[2]&&method==='DELETE'){const sql=pg(env);await sql`DELETE FROM student_photos WHERE student_id=${id}::uuid`;await students(db).deleteOne({_id:id});return json({ok:true})}
+   if(!m[2]&&method==='PATCH'){const v=await req.json() as {status:Status};if(!statuses.includes(v.status))throw new ApiError(400,'Invalid status');const r=await students(db).updateOne({_id:id},{$set:{status:v.status,updatedAt:new Date()}});if(!r.matchedCount)throw new ApiError(404,'Student not found');return json({ok:true})}
+  }
+  if(path==='/api/admin/hero-image'&&method==='PUT'){
+   const f=await req.formData(),photo=f.get('photo');if(!(photo instanceof File)||photo.type!=='image/jpeg'||photo.size>PHOTO_LIMIT||photo.size<4)throw new ApiError(400,'Upload a JPEG image up to 120 KB');
+   const a=new Uint8Array(await photo.arrayBuffer());if(a[0]!==255||a[1]!==216||a[2]!==255||a[a.length-2]!==255||a[a.length-1]!==217)throw new ApiError(400,'Invalid JPEG image');
+   const sql=await ensurePhotos(env);await sql`INSERT INTO public_site_image(id,bytes,size_bytes) VALUES('hero',decode(${photoBytes(a)},'hex'),${a.length}) ON CONFLICT(id) DO UPDATE SET bytes=EXCLUDED.bytes,size_bytes=EXCLUDED.size_bytes`;
+   return json({ok:true});
+  }
+  if(path==='/api/admin/hero-image'&&method==='DELETE'){const sql=await ensurePhotos(env);await sql`DELETE FROM public_site_image WHERE id='hero'`;return json({ok:true})}
+  if(path==='/api/admin/settings'&&method==='GET')return json(await getSettings(db));
+  if(path==='/api/admin/settings'&&method==='PUT'){let v:SiteSettings;try{v=validatedSettings(await req.json() as Record<string,unknown>)}catch(e){throw new ApiError(400,(e as Error).message)}await settings(db).updateOne({_id:'public'},{$set:{value:v}},{upsert:true});return json(v)}
+  throw new ApiError(404,'Not found');
+ }finally{await client.close()}
+}
+export default {async fetch(req:Request,env:Env):Promise<Response>{
+ try{if(new URL(req.url).pathname.startsWith('/api/'))return await api(req,env);return await env.ASSETS.fetch(req)}
+ catch(e){if(e instanceof ApiError)return json({error:e.message},e.status);console.error('Request failed',e instanceof Error?e.name:'unknown');return json({error:'Service temporarily unavailable. Please try again.'},503)}
+}};

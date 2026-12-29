@@ -1,2 +1,3 @@
 [build]
-  command = "node share-meta.cjs"
+  command = "node share-meta.cjs && npm run build"
+  publish = "dist"
