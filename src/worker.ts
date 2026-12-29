@@ -71,7 +71,7 @@ async function api(req:Request,env:Env){
  if(method!=='GET'&&req.headers.get('Origin')!==url.origin)throw new ApiError(403,'Invalid request origin');
  env=normalizeEnv(env);
  const issues=configIssues(env),ready=issues.length===0;
- if(path==='/api/health'&&method==='GET')return json({ready,issues,auth:'better-auth',authIndexRevision:2,dashboardVersion:22,pricingRevision:2,successRevision:1,feeCardRevision:2,roadmapRevision:1});
+ if(path==='/api/health'&&method==='GET')return json({ready,issues,auth:'better-auth',authIndexRevision:2,dashboardVersion:22,pricingRevision:2,successRevision:1,feeCardRevision:3,roadmapRevision:1});
  if(path.startsWith('/api/auth/'))throw new ApiError(404,'Not found');
  if(path.startsWith('/api/admin/')&&path!=='/api/admin/login'&&!req.headers.get('Cookie'))throw new ApiError(401,'Please sign in');
  if(!ready){if(path==='/api/settings'&&method==='GET')return json({ready:false,...defaults});console.warn('Setup incomplete',issues.map(i=>i.name));throw new ApiError(503,'Registration or login setup is incomplete. Check Cloudflare Secrets.')}
