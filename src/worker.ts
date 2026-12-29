@@ -1,7 +1,8 @@
 import {createOwnerAuth,ensureAuthIndexes} from './auth';
 import {MongoClient, MongoServerError, type Db, type Collection} from 'mongodb';
 import {neon} from '@neondatabase/serverless';
-import {PHOTO_LIMIT,MAX_STORAGE,statuses,defaults,validatedSettings,normalizePhone,validPhone,idPattern,type Status,type SiteSettings,type Finance,feeAt,received,regularPrice,savingsFor,studentCode,financeLocked,canFinalize,type MongoStorageMetrics,type StorageMetrics} from './shared';
+import {readSiteSettings,writeSiteSettings} from './site-settings';
+import {PHOTO_LIMIT,MAX_STORAGE,statuses,defaults,validatedSettings,normalizePhone,validPhone,idPattern,type Status,type SiteSettings,type Finance,feeAt,received,regularPrice,savingsFor,studentCode,financeLocked,canFinalize,type MongoStorageMetrics,type PostgresStorageMetrics,type StorageMetrics} from './shared';
 interface Env {ASSETS:Fetcher;MONGODB_URI?:string;DATABASE_URL?:string;ADMIN_EMAIL?:string;ADMIN_PASSWORD?:string;SESSION_SECRET?:string}
 type Student=Finance&{_id:string;studentCode?:string;student:string;age:string;guardian:string;mobile:string;city:string;education:string;language:string;batch:string;email:string;consent:boolean;guardianConsent:boolean;privacyVersion?:string;status:Status;createdAt:Date;updatedAt:Date};
 type SettingDoc={_id:string;value:SiteSettings};
@@ -35,7 +36,7 @@ const students=(db:Db):Collection<Student>=>db.collection<Student>('students');
 const settings=(db:Db)=>db.collection<SettingDoc>('settings');
 const pg=(env:Env)=>neon(env.DATABASE_URL!);
 async function ensurePhotos(env:Env){const sql=pg(env);await sql`CREATE TABLE IF NOT EXISTS student_photos (student_id uuid PRIMARY KEY, mime text NOT NULL CHECK (mime='image/jpeg'), bytes bytea NOT NULL, size_bytes integer NOT NULL CHECK(size_bytes<=120000), created_at timestamptz NOT NULL DEFAULT now())`;await sql`CREATE TABLE IF NOT EXISTS public_site_image (id text PRIMARY KEY, bytes bytea NOT NULL, size_bytes integer NOT NULL CHECK(size_bytes<=120000))`;return sql}
-async function setup(db:Db,env:Env){await ensurePhotos(env);await students(db).createIndex({createdAt:-1});await students(db).createIndex({status:1,createdAt:-1});await db.collection('limits').createIndex({expiresAt:1},{expireAfterSeconds:0});}
+async function setup(db:Db,env:Env){await ensurePhotos(env);await getSettings(db,env);await students(db).createIndex({createdAt:-1});await students(db).createIndex({status:1,createdAt:-1});await db.collection('limits').createIndex({expiresAt:1},{expireAfterSeconds:0});}
 const bytes=(s:string)=>new TextEncoder().encode(s);
 const b64=(a:Uint8Array)=>btoa(String.fromCharCode(...a)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
 async function sign(value:string,secret:string){const key=await crypto.subtle.importKey('raw',bytes(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);return b64(new Uint8Array(await crypto.subtle.sign('HMAC',key,bytes(value))))}
@@ -43,10 +44,12 @@ async function equal(a:string,b:string){const [x,y]=await Promise.all([crypto.su
 async function throttle(db:Db,req:Request,env:Env,kind:string,limit:number,windowMs:number){const now=Date.now(),ip=req.headers.get('CF-Connecting-IP')||'unknown';const key=await sign(kind+':'+Math.floor(now/windowMs)+':'+ip,env.SESSION_SECRET!);const r=await db.collection<{_id:string;n:number;expiresAt:Date}>('limits').findOneAndUpdate({_id:key},{$inc:{n:1},$setOnInsert:{expiresAt:new Date(now+2*windowMs)}},{upsert:true,returnDocument:'after'});if((r?.n||0)>limit)throw new ApiError(429,'Too many requests. Try again later.')}
 const textField=(f:FormData,k:string,max=80,required=true)=>{const raw=f.get(k);const s=typeof raw==='string'?raw.trim():'';if(s.length>max||(required&&!s))throw new ApiError(400,'Please check '+k);return s};
 const photoBytes=(arr:Uint8Array)=>Array.from(arr,b=>b.toString(16).padStart(2,'0')).join('');
-async function getSettings(db:Db){return {...defaults,...(await settings(db).findOne({_id:'public'}))?.value}}
+// The legacy MongoDB settings document remains read-only during migration.
+const getSettings=(db:Db,env:Env)=>readSiteSettings(pg(env),async()=>(await settings(db).findOne({_id:'public'}))?.value);
+const saveSettings=(env:Env,v:SiteSettings)=>writeSiteSettings(pg(env),v);
 async function register(req:Request,db:Db,env:Env){
  await throttle(db,req,env,'registration',12,3600000);
- const site=await getSettings(db);if(!site.admissionOpen)throw new ApiError(409,'Admissions are closed');
+ const site=await getSettings(db,env);if(!site.admissionOpen)throw new ApiError(409,'Admissions are closed');
  if(Number(req.headers.get('Content-Length')||0)>300000)throw new ApiError(413,'Photo is too large');
  const f=await req.formData(),photo=f.get('photo');
  if(!(photo instanceof File)||photo.type!=='image/jpeg'||photo.size>PHOTO_LIMIT||photo.size<4)throw new ApiError(400,'Upload a JPEG profile photo, up to 120 KB');
@@ -72,7 +75,7 @@ async function api(req:Request,env:Env){
  if(method!=='GET'&&req.headers.get('Origin')!==url.origin)throw new ApiError(403,'Invalid request origin');
  env=normalizeEnv(env);
  const issues=configIssues(env),ready=issues.length===0;
- if(path==='/api/health'&&method==='GET')return json({ready,issues,auth:'better-auth',authIndexRevision:2,dashboardVersion:23,pricingRevision:2,successRevision:2,feeCardRevision:3,roadmapRevision:1,paymentRevision:2,responsiveRevision:1,dialogRevision:1,storageRevision:1,passwordRevision:1,adminRoutesRevision:1,seoRevision:1});
+ if(path==='/api/health'&&method==='GET')return json({ready,issues,auth:'better-auth',authIndexRevision:2,dashboardVersion:23,pricingRevision:2,successRevision:2,feeCardRevision:3,roadmapRevision:1,paymentRevision:2,responsiveRevision:1,dialogRevision:1,storageRevision:2,settingsStorageRevision:1,chartRevision:2,passwordRevision:1,adminRoutesRevision:1,seoRevision:1});
  if(path.startsWith('/api/auth/'))throw new ApiError(404,'Not found');
  if(path.startsWith('/api/admin/')&&path!=='/api/admin/login'&&!req.headers.get('Cookie'))throw new ApiError(401,'Please sign in');
  if(!ready){if(path==='/api/settings'&&method==='GET')return json({ready:false,...defaults});console.warn('Setup incomplete',issues.map(i=>i.name));throw new ApiError(503,'Registration or login setup is incomplete. Check Cloudflare Secrets.')}
@@ -81,7 +84,7 @@ async function api(req:Request,env:Env){
  try{client=await connect(env)}catch(e){console.error('MongoDB connection failed',{kind:e instanceof Error?e.name:'unknown'});throw new ApiError(503,'Cannot connect to MongoDB. Check Atlas database credentials and Network Access.')}
  const db=client.db('al_misbah');
  try{
-  if(path==='/api/settings'&&method==='GET')return json({ready:true,country:typeof req.cf?.country==='string'?req.cf.country:'IN',...await getSettings(db)});
+  if(path==='/api/settings'&&method==='GET')return json({ready:true,country:typeof req.cf?.country==='string'?req.cf.country:'IN',...await getSettings(db,env)});
   if(path==='/api/hero-image'&&method==='GET'){
    const sql=await ensurePhotos(env);const [pic]=await sql`SELECT encode(bytes,'hex') AS hex FROM public_site_image WHERE id='hero'`;
    if(!pic)throw new ApiError(404,'No custom image');
@@ -111,11 +114,17 @@ async function api(req:Request,env:Env){
   if(path==='/api/admin/storage'&&method==='GET'){
    const numeric=(value:unknown)=>{if(value===null||value===undefined)return null;const n=Number(value);return Number.isFinite(n)&&n>=0?n:null};
    const mongoStats=async():Promise<MongoStorageMetrics>=>{const stats=await db.command({dbStats:1,scale:1});const dataBytes=numeric(stats.dataSize),indexBytes=numeric(stats.indexSize);if(dataBytes===null||indexBytes===null)throw Error('Storage metrics unavailable');return {dataBytes,indexBytes,allocatedBytes:numeric(stats.storageSize),collections:numeric(stats.collections),documents:numeric(stats.objects)}};
-   const photoStats=async()=>{const sql=pg(env);const [row]=await sql`SELECT COALESCE(sum(size_bytes),0)::bigint AS photo_bytes,count(*)::int AS photos FROM student_photos`;const bytes=numeric(row?.photo_bytes),count=numeric(row?.photos);if(bytes===null||count===null)throw Error('Photo storage metrics unavailable');return {bytes,count}};
-   const [mongo,studentsResult,photos]=await Promise.allSettled([mongoStats(),students(db).countDocuments(),photoStats()]);
+   const sql=pg(env);
+   const photoStats=async()=>{const [row]=await sql`SELECT COALESCE(sum(size_bytes),0)::bigint AS photo_bytes,count(*)::int AS photos,COALESCE(max(size_bytes),0)::int AS largest_bytes FROM student_photos`;const bytes=numeric(row?.photo_bytes),count=numeric(row?.photos);if(bytes===null||count===null)throw Error('Photo storage metrics unavailable');return {bytes,count,largestBytes:numeric(row.largest_bytes)}};
+   const branchStats=async()=>{const [row]=await sql`SELECT sum(pg_database_size(datname))::bigint AS branch_bytes FROM pg_database`;return numeric(row?.branch_bytes)};
+   const relationStats=async()=>{const [row]=await sql`SELECT pg_database_size(current_database()) AS database_bytes,pg_total_relation_size(to_regclass('student_photos')) AS photo_table_bytes,pg_indexes_size(to_regclass('student_photos')) AS photo_index_bytes,pg_total_relation_size(to_regclass('public_site_image')) AS website_table_bytes,pg_total_relation_size(to_regclass('site_settings')) AS settings_table_bytes`;return {databaseBytes:numeric(row?.database_bytes),photoTableBytes:numeric(row?.photo_table_bytes),photoIndexBytes:numeric(row?.photo_index_bytes),websiteTableBytes:numeric(row?.website_table_bytes),settingsTableBytes:numeric(row?.settings_table_bytes)}};
+   const websiteStats=async()=>{const [row]=await sql`SELECT COALESCE(sum(size_bytes),0)::bigint AS image_bytes,count(*)::int AS image_count FROM public_site_image`;return {siteImageBytes:numeric(row?.image_bytes),siteImageCount:numeric(row?.image_count)}};
+   const [mongo,studentsResult,photos,branch,relations,website]=await Promise.allSettled([mongoStats(),students(db).countDocuments(),photoStats(),branchStats(),relationStats(),websiteStats()]);
    if(mongo.status==='rejected')console.warn('MongoDB storage metrics unavailable');
    if(photos.status==='rejected')console.warn('Photo storage metrics unavailable');
-   const result:StorageMetrics={mongo:mongo.status==='fulfilled'?mongo.value:null,studentRecords:studentsResult.status==='fulfilled'?studentsResult.value:null,photos:photos.status==='fulfilled'?photos.value:null,checkedAt:new Date().toISOString()};
+   if(branch.status==='rejected'||relations.status==='rejected'||website.status==='rejected')console.warn('Some PostgreSQL size metrics are unavailable');
+   const postgres:PostgresStorageMetrics={branchBytes:branch.status==='fulfilled'?branch.value:null,databaseBytes:null,photoTableBytes:null,photoIndexBytes:null,websiteTableBytes:null,settingsTableBytes:null,siteImageBytes:null,siteImageCount:null,...(relations.status==='fulfilled'?relations.value:{}),...(website.status==='fulfilled'?website.value:{})};
+   const result:StorageMetrics={mongo:mongo.status==='fulfilled'?mongo.value:null,studentRecords:studentsResult.status==='fulfilled'?studentsResult.value:null,photos:photos.status==='fulfilled'?photos.value:null,postgres,checkedAt:new Date().toISOString()};
    return json(result);
   }
   if(path==='/api/admin/summary'&&method==='GET'){
@@ -140,7 +149,7 @@ async function api(req:Request,env:Env){
   if(fm&&idPattern.test(fm[1])&&method==='PATCH'){
    const s=students(db),student=await s.findOne({_id:fm[1]});if(!student)throw new ApiError(404,'Student not found');if(financeLocked(student))throw new ApiError(409,'Payment has been finalized and cannot be changed.');
    const v=await req.json() as Record<string,unknown>,amount=(n:unknown)=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0&&n<=9999999;
-   let fee=student.fee??feeAt(await getSettings(db),new Date(student.createdAt),student.batch),discount=student.discount??0,receipts=student.receipts||[],batch=student.batch,paymentFinalizedAt=student.paymentFinalizedAt;
+   let fee=student.fee??feeAt(await getSettings(db,env),new Date(student.createdAt),student.batch),discount=student.discount??0,receipts=student.receipts||[],batch=student.batch,paymentFinalizedAt=student.paymentFinalizedAt;
    if(v.action==='price'){if(!amount(v.fee)||!amount(v.discount))throw new ApiError(400,'Enter valid whole rupee amounts');fee=v.fee as number;discount=v.discount as number;if(v.batch!==undefined){if(typeof v.batch!=='string'||!['Afternoon','Night','Both','Either'].includes(v.batch))throw new ApiError(400,'Invalid batch');batch=v.batch;}if(discount>fee||fee-discount<received(student))throw new ApiError(400,'Net fee cannot be less than received payments');}
    else if(v.action==='receipt'){const date=String(v.date??''),reference=String(v.reference??'').trim(),today=new Date(Date.now()+19800000).toISOString().slice(0,10);if(!amount(v.amount)||!(Number(v.amount)>0)||!/^\d{4}-\d{2}-\d{2}$/.test(date)||isNaN(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date||date>today||reference.length>100||receipts.length>=200)throw new ApiError(400,'Enter a valid amount, payment date and reference');if(Number(v.amount)>fee-discount-received(student))throw new ApiError(400,'Payment exceeds remaining fee');receipts=[...receipts,{id:crypto.randomUUID(),amount:Number(v.amount),date,reference}];}
    else if(v.action==='void'){if(typeof v.id!=='string'||!receipts.some(r=>r.id===v.id&&!r.voided))throw new ApiError(400,'Receipt not found');receipts=receipts.map(r=>r.id===v.id?{...r,voided:true}:r);}
@@ -166,8 +175,8 @@ async function api(req:Request,env:Env){
    return json({ok:true});
   }
   if(path==='/api/admin/hero-image'&&method==='DELETE'){const sql=await ensurePhotos(env);await sql`DELETE FROM public_site_image WHERE id='hero'`;return json({ok:true})}
-  if(path==='/api/admin/settings'&&method==='GET')return json(await getSettings(db));
-  if(path==='/api/admin/settings'&&method==='PUT'){let v:SiteSettings;try{v=validatedSettings(await req.json() as Record<string,unknown>)}catch(e){throw new ApiError(400,(e as Error).message)}await settings(db).updateOne({_id:'public'},{$set:{value:v}},{upsert:true});return json(v)}
+  if(path==='/api/admin/settings'&&method==='GET')return json(await getSettings(db,env));
+  if(path==='/api/admin/settings'&&method==='PUT'){let v:SiteSettings;try{v=validatedSettings(await req.json() as Record<string,unknown>)}catch(e){throw new ApiError(400,(e as Error).message)}await saveSettings(env,v);return json(v)}
   throw new ApiError(404,'Not found');
  }finally{await client.close()}
 }

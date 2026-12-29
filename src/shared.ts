@@ -60,5 +60,8 @@ export const SUCCESS_STORAGE='almisbah-application-confirmation-v1';
 // not compressed disk allocation or a verified cluster-wide quota.
 export const MONGO_FREE_REFERENCE_BYTES=512*1024*1024;
 export type MongoStorageMetrics={dataBytes:number;indexBytes:number;allocatedBytes:number|null;collections:number|null;documents:number|null};
-export type StorageMetrics={mongo:MongoStorageMetrics|null;studentRecords:number|null;photos:{bytes:number;count:number}|null;checkedAt:string};
+// Documented Neon Free branch reference. Not the actual project's billing quota.
+export const NEON_FREE_REFERENCE_BYTES=1_000_000_000;
+export type PostgresStorageMetrics={branchBytes:number|null;databaseBytes:number|null;photoTableBytes:number|null;photoIndexBytes:number|null;websiteTableBytes:number|null;settingsTableBytes:number|null;siteImageBytes:number|null;siteImageCount:number|null};
+export type StorageMetrics={mongo:MongoStorageMetrics|null;studentRecords:number|null;photos:{bytes:number;count:number;largestBytes:number|null}|null;postgres:PostgresStorageMetrics;checkedAt:string};
 export function storageUsage(used:number,limit:number){const actual=Math.max(0,used);return {used:actual,remaining:Math.max(0,limit-actual),percent:100*actual/limit,barPercent:Math.min(100,100*actual/limit)}}

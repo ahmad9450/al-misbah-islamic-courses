@@ -1,0 +1,25 @@
+import type {NeonQueryFunction} from '@neondatabase/serverless';
+import {defaults,type SiteSettings} from './shared';
+type Sql=NeonQueryFunction<false,false>;
+
+async function ensureSiteSettings(sql:Sql){
+ await sql`CREATE TABLE IF NOT EXISTS site_settings (id text PRIMARY KEY, value jsonb NOT NULL CHECK (jsonb_typeof(value)='object'), updated_at timestamptz NOT NULL DEFAULT now())`;
+}
+
+// PostgreSQL is authoritative after the first migration. Never fall back to
+// stale pricing or admissions settings when the connection fails.
+export async function readSiteSettings(sql:Sql,readLegacy:()=>Promise<SiteSettings|undefined>):Promise<SiteSettings>{
+ const read=()=>sql`SELECT value FROM site_settings WHERE id='public'`;
+ let rows:Awaited<ReturnType<typeof read>>;
+ try{rows=await read()}catch(e){if((e as {code?:string})?.code!=='42P01')throw e;await ensureSiteSettings(sql);rows=await read()}
+ if(rows[0])return {...defaults,...rows[0].value};
+ const legacy={...defaults,...await readLegacy()};
+ const inserted=await sql`INSERT INTO site_settings(id,value) VALUES('public',${JSON.stringify(legacy)}::jsonb) ON CONFLICT(id) DO NOTHING RETURNING value`;
+ if(inserted[0])return {...defaults,...inserted[0].value};
+ // A concurrent reader or admin publication may have inserted newer data.
+ rows=await read();if(!rows[0])throw new Error('Site settings could not be initialized');return {...defaults,...rows[0].value};
+}
+export async function writeSiteSettings(sql:Sql,v:SiteSettings){
+ await ensureSiteSettings(sql);
+ await sql`INSERT INTO site_settings(id,value) VALUES('public',${JSON.stringify(v)}::jsonb) ON CONFLICT(id) DO UPDATE SET value=EXCLUDED.value,updated_at=now()`;
+}
