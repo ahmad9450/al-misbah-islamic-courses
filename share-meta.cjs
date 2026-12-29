@@ -6,8 +6,8 @@ const file = 'index.html';
 const html = fs.readFileSync(file, 'utf8');
 const original = html.match(/<link rel="canonical" href="([^"]+)"/)[1];
 const updated = html.replaceAll(original, site.origin + '/');
-if (!updated.includes('property="og:image" content="' + site.origin + '/al-misbah-ammar.jpg"')) {
+if (!updated.includes('property="og:image" content="' + site.origin + '/al-misbah-quran.jpg"')) {
   throw new Error('Missing share image metadata');
 }
-fs.accessSync('al-misbah-ammar.jpg');
+fs.accessSync('al-misbah-quran.jpg');
 fs.writeFileSync(file, updated);
