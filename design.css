@@ -215,3 +215,4 @@ article .cover-study{background:linear-gradient(135deg,#0a5145dd,#042820f0),url(
 @media(max-width:600px){#roadmap .roadmap-list{padding:3px 12px;border-radius:14px}#roadmap .roadmap-stage{grid-template-columns:60px minmax(0,1fr) 36px;gap:10px;padding:15px 0}.roadmap-days{min-height:58px;border-radius:9px}.roadmap-days bdi{font-size:1.02rem}.roadmap-detail h3{font-size:1rem}.roadmap-detail p{font-size:.84rem;line-height:1.48}#roadmap .roadmap-open{width:36px;height:36px;font-size:1.15rem}}
 
 .seo-profile-link{display:inline-block;margin-inline-start:12px;font-size:13px;color:#f5cd82;text-decoration:underline;text-underline-offset:3px}.seo-course-link{display:inline-block;font-size:15px;color:var(--ink);text-decoration:underline;text-underline-offset:4px;margin-top:6px}
+.mentor .bio{display:inline-block}.mentor .bio:before{content:none}.mentor .seo-profile-link{position:relative;margin-top:7px;line-height:1.8}
