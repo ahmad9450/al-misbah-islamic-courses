@@ -1,4 +1,4 @@
-// Enhances the original multilingual admission form only when database setup is present.
+// Direct admission only. No personal data is transmitted to WhatsApp.
 import type {SiteSettings} from './shared';
 import {compress} from './photo';
 type Config=SiteSettings&{ready:boolean};
@@ -17,27 +17,44 @@ function applySettings(){
  if(c.fee){set('.hero-price strong','₹'+Number(c.fee).toLocaleString('en-IN'));const bill=$('.bill');if(bill&&!bill.dataset.customFee){bill.dataset.customFee='1';bill.replaceChildren(el('h3','',locale('Course fee','कोर्स फीस','کورس فیس')),el('strong','custom-fee','₹'+Number(c.fee).toLocaleString('en-IN')));const link=document.createElement('a');link.href='#admission';link.className='btn';link.textContent=locale('Apply now','आवेदन करें','درخواست دیں');bill.append(link)}}
  if(c.contact){document.querySelectorAll<HTMLAnchorElement>('a[href*="wa.me/916307133237"]').forEach(a=>{a.href=a.href.replace('916307133237',c.contact.replace('+',''))});document.querySelectorAll('bdi').forEach(n=>{if(n.textContent?.includes('6307133237'))n.textContent=c.contact})}
 }
+let configLoaded=false;
+function updateState(){
+ const form=$<HTMLFormElement>('#apply'),submit=$<HTMLButtonElement>('#submitAdmission'),result=$('#applicationStatus');
+ if(!form||!submit||!result)return;
+ if(registrationId){form.hidden=true;const review=$('#review')!;review.hidden=false;$('#draftText')!.textContent=locale('Admission pending review. Keep your application ID: ','आवेदन समीक्षा में है। अपनी आवेदन ID सुरक्षित रखें: ','داخلہ زیرِ جائزہ ہے۔ اپنی درخواست کی آئی ڈی محفوظ رکھیں: ')+registrationId;return}
+ submit.disabled=!config?.ready||!config.admissionOpen||submitting;
+ if(submitting)result.textContent=locale('Saving your application…','आवेदन सेव हो रहा है…','درخواست محفوظ ہو رہی ہے…');
+ else if(!configLoaded)result.textContent=locale('Checking admission service…','आवेदन सेवा की जाँच हो रही है…','داخلہ سروس چیک ہو رہی ہے…');
+ else if(!config?.ready)result.textContent=locale('Online admission is unavailable. Please retry later.','ऑनलाइन आवेदन अभी उपलब्ध नहीं है। फिर कोशिश करें।','آن لائن داخلہ دستیاب نہیں۔ بعد میں کوشش کریں۔');
+ else if(!config.admissionOpen)result.textContent=locale('Admissions are currently closed.','अभी प्रवेश बंद हैं।','داخلے فی الحال بند ہیں۔');
+ else result.textContent='';
+ const retry=$<HTMLButtonElement>('#retryAdmission');if(retry)retry.hidden=!!config?.ready||!configLoaded;
+}
 function enhance(){
- applySettings();const form=$<HTMLFormElement>('#apply');if(!form||form.dataset.enhanced||!config?.ready)return;
+ applySettings();const form=$<HTMLFormElement>('#apply');if(!form)return;
+ if(form.dataset.enhanced){return}
  form.dataset.enhanced='1';
- if(!config.admissionOpen){form.replaceChildren(el('h3','',locale('Admissions are currently closed','अभी प्रवेश बंद हैं','داخلے فی الحال بند ہیں')));return}
- const explanation=form.querySelector('p');if(explanation)explanation.textContent=locale('Your admission details and photo are stored securely for review by Al Misbah. A parent or guardian must complete the application for students under 18.','आपकी जानकारी और फोटो सुरक्षित रूप से दाख़िले की समीक्षा के लिए रखी जाएँगी। 18 साल से कम उम्र के लिए अभिभावक आवेदन करें।','آپ کی معلومات اور تصویر محفوظ طور پر داخلے کی جانچ کے لیے رکھی جائیں گی۔ نابالغ طالب علم کے لیے سرپرست درخواست دیں۔');
- const consent=$('#agree')?.parentElement;if(consent){for(const n of [...consent.childNodes])if(n.nodeType===3)n.textContent=locale('I consent to Al Misbah storing my details and profile photo for admission.','मैं दाख़िले के लिए जानकारी व फोटो सुरक्षित रखने की अनुमति देता/देती हूँ।','میں داخلے کے لیے معلومات اور تصویر محفوظ کرنے کی اجازت دیتا ہوں۔')}
  const inputs=form.querySelector('.inputs')!;
  const email=document.createElement('input');email.type='email';email.maxLength=150;email.id='email';email.autocomplete='email';email.value=emailDraft;email.oninput=()=>{emailDraft=email.value};const emailLabel=el('label','',locale('Email (optional)','ईमेल (वैकल्पिक)','ای میل (اختیاری)'));emailLabel.append(email);inputs.append(emailLabel);
  const photoLabel=el('label','photo-picker',locale('Profile photo (required)','प्रोफाइल फोटो (ज़रूरी)','پروفائل تصویر (ضروری)'));
- const input=document.createElement('input');input.type='file';input.accept='image/jpeg,image/png,image/webp';input.id='profilePhoto';const preview=document.createElement('img');preview.className='photo-preview';preview.alt='Profile photo preview';preview.hidden=!photoUrl;preview.src=photoUrl||'';
+ const input=document.createElement('input');input.type='file';input.accept='image/jpeg,image/png,image/webp';input.id='profilePhoto';const preview=document.createElement('img');preview.className='photo-preview';preview.alt='Profile photo preview';preview.hidden=!photoUrl;if(photoUrl)preview.src=photoUrl;
  const status=el('small','photo-status',photo?locale('Photo ready','फोटो तैयार','تصویر تیار'):locale('JPG, PNG or WebP. Automatically compressed.','JPG, PNG या WebP। फोटो अपने आप छोटी होगी।','JPG، PNG یا WebP۔ تصویر خود چھوٹی ہوگی۔'));photoLabel.append(input,preview,status);inputs.append(photoLabel);
- input.onchange=async()=>{const wave=++revision;photo=undefined;preview.hidden=true;status.textContent='Processing…';try{if(!input.files?.[0])throw Error('Choose a photo');const result=await compress(input.files[0]);if(wave!==revision)return;photo=result;if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl=URL.createObjectURL(photo);preview.src=photoUrl;preview.hidden=false;status.textContent='Ready · '+Math.ceil(photo.size/1024)+' KB'}catch(e){status.textContent=(e as Error).message;input.value=''}};
- const review=$('#review')!,send=$<HTMLAnchorElement>('#send')!,draft=$('#draftText')!;
- const previous=form.onsubmit;form.onsubmit=(e)=>{e.preventDefault();if(!photo){status.textContent=locale('Please choose a profile photo first.','पहले प्रोफाइल फोटो चुनें।','پہلے پروفائل تصویر منتخب کریں۔');input.focus();return}registrationId='';send.hidden=true;previous?.call(form,e);if(!review.hidden){review.querySelector('p')!.textContent=locale('Check the details above, then submit your application securely.','जानकारी जाँचकर आवेदन जमा करें।','تفصیلات چیک کرکے درخواست جمع کریں۔');submit.hidden=false;err.textContent=''}};
- const submit=el('button','btn',locale('Submit application','आवेदन जमा करें','درخواست جمع کریں')) as HTMLButtonElement;submit.type='button';submit.hidden=true;send.before(submit);const err=el('p','admission-result');review.append(err);
- const clear=$<HTMLButtonElement>('#clearForm')!;const baseClear=clear.onclick;clear.onclick=(e)=>{photo=undefined;registrationId='';if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl='';preview.hidden=true;input.value='';email.value='';emailDraft='';$('#edit')!.hidden=false;baseClear?.call(clear,e);status.textContent=locale('Choose a photo','फोटो चुनें','تصویر منتخب کریں')};
- submit.onclick=async()=>{if(submitting||registrationId||!photo)return;submitting=true;submit.disabled=true;err.textContent=locale('Saving your application…','आवेदन सेव हो रहा है…','درخواست محفوظ ہو رہی ہے…');try{
+ input.onchange=async()=>{const wave=++revision;photo=undefined;if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl='';preview.hidden=true;status.textContent='Processing…';try{if(!input.files?.[0])throw Error('Choose a photo');const result=await compress(input.files[0]);if(wave!==revision)return;photo=result;photoUrl=URL.createObjectURL(photo);const current=$<HTMLImageElement>('.photo-preview');if(current){current.src=photoUrl;current.hidden=false}const currentStatus=$('.photo-status');if(currentStatus)currentStatus.textContent='Ready · '+Math.ceil(photo.size/1024)+' KB'}catch(e){if(wave!==revision)return;status.textContent=(e as Error).message;input.value=''}};
+ const retry=el('button','under',locale('Retry connection','दोबारा कोशिश करें','دوبارہ کوشش کریں')) as HTMLButtonElement;retry.type='button';retry.id='retryAdmission';retry.onclick=()=>void refresh();form.append(retry);
+ form.onsubmit=async e=>{e.preventDefault();if(submitting||registrationId||!config?.ready||!config.admissionOpen||!form.reportValidity())return;
+ if(!photo){status.textContent=locale('Please choose a profile photo first.','पहले प्रोफाइल फोटो चुनें।','پہلے پروفائل تصویر منتخب کریں۔');input.focus();return}
+ submitting=true;updateState();
+ try{
   const f=new FormData();for(const id of ['student','age','guardian','mobile','city','education','language','batch','email','permission','agree']){const n=$<HTMLInputElement|HTMLSelectElement>('#'+id);if(!n||n.disabled)continue;let value=n.value;if(id==='age')value=['Under 18','18 or older'][Number(value)];if(id==='language')value=['Urdu','Hindi','English'][Number(value)];if(id==='batch')value=['Afternoon','Night','Either'][Number(value)];if(n instanceof HTMLInputElement&&n.type==='checkbox')value=String(n.checked);f.set(id,value)}
-  f.set('photo',photo,'profile.jpg');const r=await fetch('/api/register',{method:'POST',body:f});const result=await r.json();if(!r.ok)throw Error(result.error||'Submission failed');registrationId=result.id;photo=undefined;if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl='';draft.textContent=locale('Application received successfully!','आवेदन सफलतापूर्वक प्राप्त हुआ!','درخواست کامیابی سے موصول ہوئی!')+'\nID: '+registrationId;err.textContent=locale('Admission pending review. You can now message the organiser using your application ID.','आपका आवेदन समीक्षा में है। अब आवेदन ID से WhatsApp पर संपर्क करें।','درخواست زیرِ جائزہ ہے۔ اب آئی ڈی کے ذریعے رابطہ کریں۔');submit.hidden=true;$('#edit')!.hidden=true;send.href='https://wa.me/'+(config?.contact?.replace('+','')||'916307133237')+'?text='+encodeURIComponent('Assalamu Alaikum, my Al Misbah application ID is '+registrationId);send.hidden=false;
- }catch(e){err.textContent=(e as Error).message}finally{submitting=false;submit.disabled=false}};
+  f.set('photo',photo,'profile.jpg');const r=await fetch('/api/register',{method:'POST',body:f});const result=await r.json();if(r.status!==201||typeof result.id!=='string')throw Error(result.error||'Submission failed. Please retry.');registrationId=result.id;photo=undefined;if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl='';updateState();$('#review')?.focus();
+ }catch(e){submitting=false;updateState();const target=$('#applicationStatus');if(target)target.textContent=(e as Error).message}finally{submitting=false;const button=$<HTMLButtonElement>('#submitAdmission');if(button)button.disabled=!config?.ready||!config.admissionOpen}
+ };
+ updateState();
+}
+async function refresh(){
+ configLoaded=false;updateState();
+ try{const r=await fetch('/api/settings',{cache:'no-store'});if(!r.ok)throw Error('Unavailable');config=await r.json() as Config;}catch{config=undefined}finally{configLoaded=true;enhance();applySettings();updateState()}
 }
 const style=document.createElement('style');style.textContent='.photo-picker{grid-column:1/-1}.photo-preview{display:block;width:110px;height:110px;object-fit:cover;border-radius:12px;margin:10px 0}.photo-status{color:var(--sub)}.site-announcement{text-align:center;padding:12px;background:#f2d59b;color:#173d2e}.custom-fee{display:block;font-size:36px;margin:16px 0}.admission-result{white-space:pre-wrap}';document.head.append(style);
-fetch('/api/settings',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(c=>{if(c){config=c;enhance()}}).catch(()=>{});
-const root=$('#app');if(root)new MutationObserver(()=>enhance()).observe(root,{childList:true}); // render replaces root children on language/theme changes
+enhance();void refresh();
+const root=$('#app');if(root)new MutationObserver(()=>enhance()).observe(root,{childList:true});

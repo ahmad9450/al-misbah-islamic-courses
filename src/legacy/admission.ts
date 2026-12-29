@@ -13,16 +13,16 @@ const fields=[
 ['batch','Preferred batch (IST)|پسندیدہ وقت (بھارت)|पसंदीदा समय (भारत)',['Afternoon|دوپہر|दोपहर','Night|رات|रात','Either|کوئی بھی|कोई भी']]
 ]
 const guardianText='I am the parent or guardian and approve this application. The WhatsApp number is mine.|میں والد یا سرپرست ہوں اور اس درخواست کی اجازت دیتا ہوں۔ درج نمبر میرا ہے۔|मैं अभिभावक हूँ और इस आवेदन की अनुमति देता/देती हूँ। दिया गया नंबर मेरा है।'
-const consent='I agree to share these details with Al Misbah on WhatsApp for admission.|میں داخلے کے لیے یہ معلومات واٹس ایپ پر المصباح سے شیئر کرنے پر متفق ہوں۔|मैं दाख़िले के लिए ये जानकारी अल मिस्बाह को व्हाट्सऐप पर भेजने के लिए सहमत हूँ।'
-const notice='For students under 18, a guardian must complete the application using their own number. When online registration is available, your details and photo are stored securely for admission review. Otherwise the form opens a WhatsApp draft.|۱۸ سال سے کم عمر طلبہ کا فارم سرپرست اپنے نمبر سے بھریں۔ آن لائن داخلہ دستیاب ہونے پر معلومات اور تصویر داخلے کے لیے محفوظ کی جاتی ہیں، ورنہ فارم واٹس ایپ پر کھلتا ہے۔|18 साल से कम उम्र के लिए अभिभावक अपने नंबर से फ़ॉर्म भरें। ऑनलाइन आवेदन उपलब्ध होने पर जानकारी और फोटो सुरक्षित रखी जाती हैं, अन्यथा WhatsApp ड्राफ़्ट खुलता है।'
+const consent='I consent to Al Misbah storing my admission details and profile photo privately.|میں المصباح کو داخلے کی معلومات اور تصویر نجی طور پر محفوظ کرنے کی اجازت دیتا ہوں۔|मैं अल मिस्बाह को दाख़िले की जानकारी और फोटो निजी रूप से सुरक्षित रखने की अनुमति देता/देती हूँ।'
+const notice='Your application is sent directly to Al Misbah for review. A guardian must apply for students under 18 using their own number.|آپ کی درخواست براہ راست المصباح کو بھیجی جائے گی۔ نابالغ طلبہ کے لیے سرپرست اپنے نمبر سے درخواست دیں۔|आपका आवेदन सीधे अल मिस्बाह को मिलेगा। 18 साल से कम उम्र के विद्यार्थियों के लिए अभिभावक अपने नंबर से आवेदन करें।'
 function admissionPanel(){
 return `<section class="wrap admission" id="admission"><div class="center"><div class="tag">Al Misbah</div><h2>${tr(reg)}</h2><p>${t('30-Day Islamic Foundation Course','۳۰ روزہ اسلامی فاؤنڈیشن کورس')}</p></div>
 <div class="ad-grid"><div class="paper"><form id="apply" autocomplete="off"><p>${tr(notice)}</p>
 <div class="inputs">${fields.map(([id,label,opts])=>`<label ${id==='guardian'?'hidden':''}>${tr(label)}${opts?`<select id="${id}" required><option value="">${tr('Select|انتخاب کریں|चुनें')}</option>${opts.map((o,i)=>`<option value="${i}">${tr(o)}</option>`).join('')}</select>`:`<input id="${id}" dir="auto" maxlength="60" ${id==='mobile'?'type="tel" placeholder="+91 98765 43210"':'pattern=".*\\S.*"'} ${id==='guardian'?'disabled':''} required>`}</label>`).join('')}</div>
 <label class="agree" hidden><input id="permission" type="checkbox" required disabled>${tr(guardianText)}</label>
 <label class="agree"><input id="agree" type="checkbox" required>${tr(consent)}</label>
-<button type="submit" class="btn">${tr('Review application|درخواست دیکھیں|आवेदन जाँचें')}</button></form>
-<div hidden id="review" tabindex="-1"><h3>${tr('Review your details|تفصیلات چیک کریں|अपनी जानकारी जाँचें')}</h3><div id="draftText"></div><p>${tr('Tap below, then press Send in WhatsApp. The organiser will reply with payment instructions.|نیچے بٹن دبائیں، پھر واٹس ایپ میں پیغام بھیج دیں۔ منتظم جواب میں ادائیگی کی تفصیل بھیجیں گے۔|नीचे बटन दबाएँ, फिर व्हाट्सऐप में मैसेज भेजें। आयोजक जवाब में पेमेंट की जानकारी भेजेंगे।')}</p><div class="row"><button id="edit" class="under">${tr('Edit|ترمیم|बदलें')}</button><a class="btn" id="send" target="_blank" rel="noopener noreferrer">${wa}${tr('Continue to WhatsApp|واٹس ایپ پر جائیں|व्हाट्सऐप पर जाएँ')}</a></div><button class="under" id="clearForm">${tr('Clear details|معلومات مٹائیں|जानकारी हटाएँ')}</button></div></div>
+<button type="submit" id="submitAdmission" class="btn" disabled>${tr('Submit application|درخواست جمع کریں|आवेदन जमा करें')}</button><p id="applicationStatus" role="status" aria-live="polite">${tr('Checking admission service…|داخلہ سروس چیک ہو رہی ہے…|आवेदन सेवा की जाँच हो रही है…')}</p></form>
+<div hidden id="review" tabindex="-1"><h3>${tr('Application received|درخواست موصول ہوئی|आवेदन प्राप्त हुआ')}</h3><div id="draftText" role="status"></div><button class="under" id="clearForm">${tr('New application|نئی درخواست|नया आवेदन')}</button></div></div>
 </div></section>`
 }
 function bindApplication(){
@@ -41,15 +41,8 @@ function bindApplication(){
  node.oninput=()=>{draft[node.id]=node.type==='checkbox'?node.checked:node.value;update()}
  }
  update()
- const rows=()=>fields.filter(([id])=>!el(id).disabled).map(([id,label,opts])=>[tr(label),opts?tr(opts[el(id).value]):el(id).value.trim()]).concat(el('permission').checked?[[tr('Guardian consent|سرپرست کی اجازت|अभिभावक की सहमति'),tr('Yes|ہاں|हाँ')]]:[])
- form.onsubmit=e=>{e.preventDefault();update();if(!form.reportValidity())return
- const message=['Al Misbah • 30-Day Islamic Foundation Course',tr(reg),'',...rows().map(row=>row.join(' — ')),'',tr('Please confirm my batch, fee and payment details.|براہ کرم میرے بیچ اور فیس کی تصدیق کرکے ادائیگی کی تفصیل بھیج دیں۔|कृपया मेरे बैच और फ़ीस की पुष्टि करके पेमेंट की जानकारी भेजें।')].join('\n')
- el('draftText').textContent=message
- el('send').href='https://wa.me/916307133237?text='+encodeURIComponent(message)
- form.hidden=true;review.hidden=false;review.focus()
- }
- el('edit').onclick=()=>{el('send').removeAttribute('href');el('draftText').textContent='';review.hidden=true;form.hidden=false;el('student').focus()}
- el('clearForm').onclick=()=>{form.reset();Object.keys(draft).forEach(k=>delete draft[k]);update();el('edit').click()}
+ form.onsubmit=e=>{e.preventDefault();update()}
+ el('clearForm').onclick=()=>location.reload()
 
 }
 function learning(topics){
@@ -69,7 +62,7 @@ return `<section class="wrap plan" id="roadmap"><h2>${tr('30-day learning plan|�
 }
 function family(){
 return [
-['How do I enrol?|داخلہ کیسے لوں؟|दाख़िला कैसे लें?', 'Complete the form and send it on WhatsApp. Confirm the batch and total fee before paying. Send the payment reference and wait for admission confirmation and Zoom details.|فارم بھر کر واٹس ایپ پر بھیجیں۔ ادائیگی سے پہلے بیچ اور فیس طے کریں۔ ٹرانزیکشن نمبر بھیج کر داخلے کی تصدیق اور زوم کی تفصیل کا انتظار کریں۔|फ़ॉर्म भरकर व्हाट्सऐप पर भेजें। पहले बैच और फ़ीस तय करें। पेमेंट के बाद ट्रांज़ैक्शन नंबर भेजें और दाख़िले की पुष्टि और ज़ूम लिंक का इंतज़ार करें।'],
+['How do I enrol?|داخلہ کیسے لوں؟|दाख़िला कैसे लें?', 'Complete and submit the online application form. Confirm the batch and total fee before paying. Send the payment reference and wait for admission confirmation and Zoom details.|آن لائن فارم بھر کر جمع کریں۔ ادائیگی سے پہلے بیچ اور فیس طے کریں۔ ٹرانزیکشن نمبر بھیج کر داخلے کی تصدیق اور زوم کی تفصیل کا انتظار کریں۔|ऑनलाइन फ़ॉर्म भरकर जमा करें। पहले बैच और फ़ीस तय करें। पेमेंट के बाद ट्रांज़ैक्शन नंबर भेजें और दाख़िले की पुष्टि और ज़ूम लिंक का इंतज़ार करें।'],
 ['What if I miss a class or need a refund?|کلاس چھوٹ جائے یا فیس واپسی درکار ہو تو؟|क्लास छूट जाए या रिफ़ंड चाहिए तो?', 'Before paying, ask the organiser on WhatsApp about cancellations, refunds, recordings and make-up lessons. These are not guaranteed by this page.|ادائیگی سے پہلے منسوخی، رقم کی واپسی، ریکارڈنگ اور متبادل کلاس کے بارے میں واٹس ایپ پر پوچھیں۔ یہاں ان کی ضمانت نہیں دی گئی۔|पेमेंट से पहले रद्द करने, रिफ़ंड, रिकॉर्डिंग और छूटी क्लास के बारे में व्हाट्सऐप पर पूछें। इनकी गारंटी नहीं है।'],
 ['How can we protect student privacy?|طلبہ کی رازداری کیسے برقرار رکھیں؟|बच्चों की गोपनीयता कैसे रखें?', 'Parents should handle admission for minors. Keep personal details out of the group. Ask privately how to raise a sensitive question. Do not record or share classmates’ images or messages without permission.|نابالغ طلبہ کا داخلہ سرپرست کریں۔ گروپ میں ذاتی باتیں نہ بتائیں۔ حساس سوال کا طریقہ نجی طور پر پوچھیں۔ اجازت کے بغیر ریکارڈنگ، تصاویر یا پیغامات شیئر نہ کریں۔|नाबालिगों का दाख़िला अभिभावक करें। ग्रुप में निजी बातें न बताएँ। संवेदनशील सवाल पूछने का तरीक़ा निजी तौर पर पूछें। बिना इजाज़त रिकॉर्डिंग, फ़ोटो या संदेश साझा न करें।']
 ].map(([q,a])=>`<details><summary>${tr(q)}</summary><p>${tr(a)}</p></details>`).join('')

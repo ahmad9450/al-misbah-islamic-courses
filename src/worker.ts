@@ -1,10 +1,30 @@
+import {createOwnerAuth,ensureAuthIndexes} from './auth';
 import {MongoClient, type Db, type Collection} from 'mongodb';
 import {neon} from '@neondatabase/serverless';
 import {PHOTO_LIMIT,MAX_STORAGE,statuses,defaults,validatedSettings,normalizePhone,validPhone,idPattern,type Status,type SiteSettings} from './shared';
 interface Env {ASSETS:Fetcher;MONGODB_URI?:string;DATABASE_URL?:string;ADMIN_EMAIL?:string;ADMIN_PASSWORD?:string;SESSION_SECRET?:string}
 type Student={_id:string;student:string;age:string;guardian:string;mobile:string;city:string;education:string;language:string;batch:string;email:string;consent:boolean;guardianConsent:boolean;status:Status;createdAt:Date;updatedAt:Date};
 type SettingDoc={_id:string;value:SiteSettings};
-const configured=(e:Env)=>!!(e.MONGODB_URI&&e.DATABASE_URL&&e.ADMIN_EMAIL&&e.ADMIN_PASSWORD&&e.ADMIN_PASSWORD.length>=16&&e.SESSION_SECRET&&e.SESSION_SECRET.length>=32);
+type Issue={name:string;message:string};
+const cleanUri=(v:string|undefined)=>{let s=(v||'').trim().replace(/^(?:psql\s+|(?:MONGODB_URI|DATABASE_URL)\s*=\s*)/i,'').trim();if((s.startsWith("'")&&s.endsWith("'"))||(s.startsWith('"')&&s.endsWith('"')))s=s.slice(1,-1);return s.trim()};
+function configIssues(e:Env):Issue[]{
+ const issues:Issue[]=[];
+ const check=(name:keyof Env,ok:boolean,message:string)=>{if(!ok)issues.push({name,message})};
+ check('MONGODB_URI',/^mongodb(?:\+srv)?:\/\//i.test(cleanUri(e.MONGODB_URI))&&!/<(?:password|username)>|\[YOUR-PASSWORD\]|USERNAME:PASSWORD/i.test(cleanUri(e.MONGODB_URI)),'MongoDB connection URL is missing or still contains a placeholder.');
+ check('DATABASE_URL',/^postgres(?:ql)?:\/\//i.test(cleanUri(e.DATABASE_URL))&&!/<(?:password|username)>|\[YOUR-PASSWORD\]|USERNAME:PASSWORD/i.test(cleanUri(e.DATABASE_URL)),'Neon PostgreSQL connection URL is missing or still contains a placeholder.');
+ check('ADMIN_EMAIL',/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((e.ADMIN_EMAIL||'').trim()),'Enter a valid admin email address.');
+ check('ADMIN_PASSWORD',!!e.ADMIN_PASSWORD&&e.ADMIN_PASSWORD.length>=8&&!e.ADMIN_PASSWORD.startsWith('replace-with-'),'Choose a unique admin password of at least 8 characters; 16 or more recommended.');
+ check('SESSION_SECRET',!!e.SESSION_SECRET&&e.SESSION_SECRET.trim().length>=32&&!e.SESSION_SECRET.startsWith('replace-with-'),'Enter a random session secret of at least 32 characters.');
+ return issues;
+}
+const configured=(e:Env)=>configIssues(e).length===0;
+function normalizeEnv(e:Env):Env{return {...e,MONGODB_URI:cleanUri(e.MONGODB_URI),DATABASE_URL:cleanUri(e.DATABASE_URL),ADMIN_EMAIL:(e.ADMIN_EMAIL||'').trim().toLowerCase()}}
+async function resilientSession(env:Env){
+ // Owner credential changes invalidate previous Better Auth cookies.
+ const data=new TextEncoder().encode(JSON.stringify(['almisbah-auth-v3',env.SESSION_SECRET,env.ADMIN_EMAIL,env.ADMIN_PASSWORD]));
+ return b64(new Uint8Array(await crypto.subtle.digest('SHA-256',data)));
+}
+
 const json=(data:unknown,status=200,headers:HeadersInit={})=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers}});
 class ApiError extends Error{constructor(public status:number,message:string){super(message)}}
 async function connect(env:Env):Promise<MongoClient>{
@@ -18,11 +38,8 @@ async function ensurePhotos(env:Env){const sql=pg(env);await sql`CREATE TABLE IF
 async function setup(db:Db,env:Env){await ensurePhotos(env);await students(db).createIndex({createdAt:-1});await students(db).createIndex({status:1,createdAt:-1});await db.collection('limits').createIndex({expiresAt:1},{expireAfterSeconds:0});}
 const bytes=(s:string)=>new TextEncoder().encode(s);
 const b64=(a:Uint8Array)=>btoa(String.fromCharCode(...a)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
-const unb64=(s:string)=>Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0));
 async function sign(value:string,secret:string){const key=await crypto.subtle.importKey('raw',bytes(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);return b64(new Uint8Array(await crypto.subtle.sign('HMAC',key,bytes(value))))}
 async function equal(a:string,b:string){const [x,y]=await Promise.all([crypto.subtle.digest('SHA-256',bytes(a)),crypto.subtle.digest('SHA-256',bytes(b))]);const u=new Uint8Array(x),v=new Uint8Array(y);let diff=0;for(let i=0;i<u.length;i++)diff|=u[i]^v[i];return diff===0}
-const cookie=(token:string,age:number)=>'almisbah_session='+token+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age='+age;
-async function auth(req:Request,env:Env){const token=req.headers.get('Cookie')?.match(/(?:^|; )almisbah_session=([^;]+)/)?.[1];if(!token)throw new ApiError(401,'Please sign in');const [body,sig,...extra]=token.split('.');if(extra.length||!body||!sig||body.length>1024||!(await equal(sig,await sign(body,env.SESSION_SECRET!))))throw new ApiError(401,'Please sign in');try{const p=JSON.parse(new TextDecoder().decode(unb64(body)));if(p.email!==env.ADMIN_EMAIL||Date.now()>=p.exp||typeof p.exp!=='number')throw Error();}catch{throw new ApiError(401,'Session expired')}}
 async function throttle(db:Db,req:Request,env:Env,kind:string,limit:number,windowMs:number){const now=Date.now(),ip=req.headers.get('CF-Connecting-IP')||'unknown';const key=await sign(kind+':'+Math.floor(now/windowMs)+':'+ip,env.SESSION_SECRET!);const r=await db.collection<{_id:string;n:number;expiresAt:Date}>('limits').findOneAndUpdate({_id:key},{$inc:{n:1},$setOnInsert:{expiresAt:new Date(now+2*windowMs)}},{upsert:true,returnDocument:'after'});if((r?.n||0)>limit)throw new ApiError(429,'Too many requests. Try again later.')}
 const textField=(f:FormData,k:string,max=80,required=true)=>{const raw=f.get(k);const s=typeof raw==='string'?raw.trim():'';if(s.length>max||(required&&!s))throw new ApiError(400,'Please check '+k);return s};
 const photoBytes=(arr:Uint8Array)=>Array.from(arr,b=>b.toString(16).padStart(2,'0')).join('');
@@ -42,18 +59,25 @@ async function register(req:Request,db:Db,env:Env){
  const language=textField(f,'language'),batch=textField(f,'batch');
  if(!['Urdu','Hindi','English'].includes(language)||!['Afternoon','Night','Either'].includes(batch))throw new ApiError(400,'Invalid selection');
  const id=crypto.randomUUID(),now=new Date();const doc:Student={_id:id,student:textField(f,'student'),age,guardian:age==='Under 18'?textField(f,'guardian'):'',mobile,city:textField(f,'city'),education:textField(f,'education'),language,batch,email,consent,guardianConsent,status:'pending',createdAt:now,updatedAt:now};
- const sql=await ensurePhotos(env);
+ let sql:ReturnType<typeof pg>;try{sql=await ensurePhotos(env)}catch(e){console.error('Neon photo storage initialization failed',{kind:e instanceof Error?e.name:'unknown'});throw new ApiError(503,'Photo storage is temporarily unavailable. Please retry.')}
  const result=await sql`INSERT INTO student_photos(student_id,mime,bytes,size_bytes) SELECT ${id}::uuid,'image/jpeg',decode(${photoBytes(a)},'hex'),${a.length} WHERE (SELECT COALESCE(sum(size_bytes),0) FROM student_photos)+${a.length} <= ${MAX_STORAGE} RETURNING student_id`;
  if(result.length!==1)throw new ApiError(507,'Photo storage is full. Contact Al Misbah.');
  try{await students(db).insertOne(doc)}catch(e){try{const existing=await students(db).findOne({_id:id});if(existing)return json({id,status:'pending'},201);await sql`DELETE FROM student_photos WHERE student_id=${id}::uuid`}catch{}throw e}
- return json({id,status:'pending'},201);
+ console.info('Admission saved successfully');return json({id,status:'pending'},201);
 }
 async function api(req:Request,env:Env){
  const url=new URL(req.url),path=url.pathname,method=req.method;
  if(method!=='GET'&&req.headers.get('Origin')!==url.origin)throw new ApiError(403,'Invalid request origin');
- if(path==='/api/health'&&method==='GET')return json({ready:configured(env)});
- if(!configured(env)){if(path==='/api/settings'&&method==='GET')return json({ready:false,...defaults});throw new ApiError(503,'Database and admin secrets have not been configured yet')}
- const client=await connect(env);const db=client.db('al_misbah');
+ env=normalizeEnv(env);
+ const issues=configIssues(env),ready=issues.length===0;
+ if(path==='/api/health'&&method==='GET')return json({ready,issues,auth:'better-auth'});
+ if(path.startsWith('/api/auth/'))throw new ApiError(404,'Not found');
+ if(path.startsWith('/api/admin/')&&path!=='/api/admin/login'&&!req.headers.get('Cookie'))throw new ApiError(401,'Please sign in');
+ if(!ready){if(path==='/api/settings'&&method==='GET')return json({ready:false,...defaults});console.warn('Setup incomplete',issues.map(i=>i.name));throw new ApiError(503,'Registration or login setup is incomplete. Check Cloudflare Secrets.')}
+ env={...env,SESSION_SECRET:await resilientSession(env)};
+ let client:MongoClient;
+ try{client=await connect(env)}catch(e){console.error('MongoDB connection failed',{kind:e instanceof Error?e.name:'unknown'});throw new ApiError(503,'Cannot connect to MongoDB. Check Atlas database credentials and Network Access.')}
+ const db=client.db('al_misbah');
  try{
   if(path==='/api/settings'&&method==='GET')return json({ready:true,...await getSettings(db)});
   if(path==='/api/hero-image'&&method==='GET'){
@@ -62,17 +86,25 @@ async function api(req:Request,env:Env){
    return new Response(Uint8Array.from((String(pic.hex).match(/.{2}/g)||[]).map(n=>parseInt(n,16))),{headers:{'Content-Type':'image/jpeg','Cache-Control':'public, max-age=60','X-Content-Type-Options':'nosniff'}});
   }
   if(path==='/api/register'&&method==='POST')return await register(req,db,env);
+  if(!path.startsWith('/api/admin/'))throw new ApiError(404,'Not found');
+  const ownerAuth=createOwnerAuth(db,client,env.ADMIN_EMAIL!,env.SESSION_SECRET!,url.origin);
   if(path==='/api/admin/login'&&method==='POST'){
    await throttle(db,req,env,'login',6,15*60000);
    const v=await req.json() as {email?:string;password?:string};
-   if(typeof v.email!=='string'||typeof v.password!=='string'||v.password.length>512||!(await equal(v.email.trim(),env.ADMIN_EMAIL!))||!(await equal(v.password,env.ADMIN_PASSWORD!)))throw new ApiError(401,'Invalid sign-in details');
-   const body=b64(bytes(JSON.stringify({email:env.ADMIN_EMAIL,exp:Date.now()+8*3600000,nonce:crypto.randomUUID()})));
-   return json({ok:true},200,{'Set-Cookie':cookie(body+'.'+await sign(body,env.SESSION_SECRET!),28800)});
+   const [emailOK,passwordOK]=await Promise.all([equal(typeof v.email==='string'?v.email.trim().toLowerCase():'',env.ADMIN_EMAIL!),equal(typeof v.password==='string'&&v.password.length<=512?v.password:'',env.ADMIN_PASSWORD!)]);
+   if(!emailOK||!passwordOK){console.warn('Admin sign-in rejected');throw new ApiError(401,'Invalid sign-in details')}
+   await ensureAuthIndexes(db);
+   const response=await ownerAuth.api.ownerSignIn({headers:req.headers,asResponse:true});
+   if(!response.ok)throw new ApiError(503,'Could not create an admin session. Check database permissions.');
+   console.info('Admin sign-in accepted');
+   response.headers.set('Cache-Control','no-store');return response;
   }
-  if(!path.startsWith('/api/admin/'))throw new ApiError(404,'Not found');
-  await auth(req,env);
-  if(path==='/api/admin/logout'&&method==='POST')return json({ok:true},200,{'Set-Cookie':cookie('',0)});
-  if(path==='/api/admin/setup'&&method==='POST'){await setup(db,env);return json({ok:true})}
+  const session=await ownerAuth.api.getSession({headers:req.headers});
+  if(!session||session.user.email!==env.ADMIN_EMAIL)throw new ApiError(401,'Please sign in');
+  if(path==='/api/admin/logout'&&method==='POST'){const response=await ownerAuth.api.signOut({headers:req.headers,asResponse:true});response.headers.set('Cache-Control','no-store');return response}
+  if(path==='/api/admin/setup'&&method==='POST'){
+   try{await setup(db,env);console.info('Admin database setup completed');return json({ok:true})}catch(e){console.error('Database initialization failed',{kind:e instanceof Error?e.name:'unknown'});throw new ApiError(503,'Database initialization failed. Verify Neon DATABASE_URL and MongoDB read/write permissions.')}
+  }
   if(path==='/api/admin/summary'&&method==='GET'){
    const s=students(db);const counts=await Promise.all([s.countDocuments(),...statuses.map(status=>s.countDocuments({status})),s.countDocuments({createdAt:{$gte:new Date(Date.now()-86400000)}})]);
    const sql=await ensurePhotos(env);const [storage]=await sql`SELECT COALESCE(sum(size_bytes),0)::bigint AS photo_bytes,count(*)::int AS photos FROM student_photos`;

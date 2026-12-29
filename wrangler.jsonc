@@ -2,6 +2,14 @@
   "name": "al-misbah-islamic-courses",
   "main": "src/worker.ts",
   "compatibility_date": "2026-12-17",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "redact_query_string": true,
+    "logs": {"enabled": true, "head_sampling_rate": 1, "invocation_logs": true, "persist": true},
+    "traces": {"enabled": true, "head_sampling_rate": 0.1, "persist": true}
+  },
   "build": { "command": "npm run build" },
   "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": ["/api/*"] }
 }
