@@ -49,7 +49,6 @@ function updateFeeCard(){
  const update=(id:string,value:string,hidden=false)=>{const node=$(id);if(node){node.textContent=value;node.hidden=hidden}};
  document.querySelectorAll<HTMLButtonElement>('[data-fee-plan]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.feePlan===selectedPlan)));
  update('#planDescription',selectedPlan==='Both'?locale('Afternoon + night','दोपहर और रात','دوپہر اور رات'):selectedPlan==='Afternoon'?locale('Afternoon session','दोपहर का सेशन','دوپہر کی کلاس'):locale('Night session','रात का सेशन','رات کی کلاس'));
- update('#planRegularPrice',currency(quote.regular),quote.savings===0);
  update('#planCurrentPrice',currency(quote.fee));
  update('#planDiscount',quote.discountPercent+'% '+locale('OFF','छूट','رعایت'),quote.savings===0);
  update('#planSavings',locale('You save ','आपकी बचत ','آپ کی بچت ')+currency(quote.savings),quote.savings===0);

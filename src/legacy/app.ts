@@ -73,7 +73,7 @@ ${roadmap(topics)}<section id="fees" class="price"><div class="wrap split"><div>
 </div>
 <div class="fee-quote" aria-live="polite" aria-atomic="true">
 <p id="planDescription">${tr('Afternoon + night|دوپہر اور رات|दोपहर और रात')}</p>
-<div class="fee-quote-prices"><s id="planRegularPrice" ${active?'':'hidden'}>₹2,999</s><mark id="planDiscount" ${active?'':'hidden'}>67% OFF</mark></div>
+<div class="fee-quote-prices"><mark id="planDiscount" ${active?'':'hidden'}>67% OFF</mark></div>
 <strong id="planCurrentPrice">${active?'₹999':'₹2,999'}</strong>
 <p id="planSavings" class="fee-savings" ${active?'':'hidden'}>${tr('You save ₹2,000|آپ کی بچت ₹2,000|आपकी बचत ₹2,000')}</p>
 <small id="bothBreakdown" ${active?'':'hidden'}>${tr('Tuition ₹786 + admission ₹213|تدریسی فیس ₹786 + داخلہ ₹213|ट्यूशन ₹786 + दाख़िला ₹213')}</small>
