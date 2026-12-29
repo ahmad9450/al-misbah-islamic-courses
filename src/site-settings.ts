@@ -21,5 +21,5 @@ export async function readSiteSettings(sql:Sql,readLegacy:()=>Promise<SiteSettin
 }
 export async function writeSiteSettings(sql:Sql,v:SiteSettings){
  await ensureSiteSettings(sql);
- await sql`INSERT INTO site_settings(id,value) VALUES('public',${JSON.stringify(v)}::jsonb) ON CONFLICT(id) DO UPDATE SET value=EXCLUDED.value,updated_at=now()`;
+ const [saved]=await sql`INSERT INTO site_settings(id,value) VALUES('public',${JSON.stringify(v)}::jsonb) ON CONFLICT(id) DO UPDATE SET value=EXCLUDED.value,updated_at=now() RETURNING value`;if(!saved)throw new Error('Site settings were not saved');return {...defaults,...saved.value} as SiteSettings;
 }

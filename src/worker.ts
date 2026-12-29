@@ -61,7 +61,7 @@ async function register(req:Request,db:Db,env:Env){
  const email=textField(f,'email',150,false);if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw new ApiError(400,'Invalid email address');
  const language=textField(f,'language'),batch=textField(f,'batch');
  if(!['Urdu','Hindi','English'].includes(language)||!['Afternoon','Night','Both','Either'].includes(batch))throw new ApiError(400,'Invalid selection');
- const id=crypto.randomUUID(),now=new Date();const doc:Student={_id:id,student:textField(f,'student'),age,guardian:age==='Under 18'?textField(f,'guardian'):'',mobile,city:textField(f,'city'),education:textField(f,'education'),language,batch,email,consent,guardianConsent,privacyVersion:'2026-12-29-v2',fee:feeAt(site,now,batch),discount:0,receipts:[],status:'pending',createdAt:now,updatedAt:now};
+ const id=crypto.randomUUID(),now=new Date(),currentFee=feeAt(site,now,batch);const quotedFee=f.get('quotedFee');if(quotedFee!==null&&(typeof quotedFee!=='string'||!/^\d{1,7}$/.test(quotedFee)||Number(quotedFee)!==currentFee))throw new ApiError(409,'The course fee has changed. Review the updated fee and submit again.');const doc:Student={_id:id,student:textField(f,'student'),age,guardian:age==='Under 18'?textField(f,'guardian'):'',mobile,city:textField(f,'city'),education:textField(f,'education'),language,batch,email,consent,guardianConsent,privacyVersion:'2026-12-29-v2',fee:currentFee,discount:0,receipts:[],status:'pending',createdAt:now,updatedAt:now};
  doc.studentCode=studentCode(doc.student,id);
  const confirmation={id,studentCode:doc.studentCode,status:'pending',batch,fee:doc.fee!,regularFee:regularPrice(batch),savings:savingsFor(batch,doc.fee!)};
  let sql:ReturnType<typeof pg>;try{sql=await ensurePhotos(env)}catch(e){console.error('Neon photo storage initialization failed',{kind:e instanceof Error?e.name:'unknown'});throw new ApiError(503,'Photo storage is temporarily unavailable. Please retry.')}
@@ -75,7 +75,7 @@ async function api(req:Request,env:Env){
  if(method!=='GET'&&req.headers.get('Origin')!==url.origin)throw new ApiError(403,'Invalid request origin');
  env=normalizeEnv(env);
  const issues=configIssues(env),ready=issues.length===0;
- if(path==='/api/health'&&method==='GET')return json({ready,issues,auth:'better-auth',authIndexRevision:2,dashboardVersion:23,pricingRevision:2,successRevision:2,feeCardRevision:3,roadmapRevision:1,paymentRevision:2,responsiveRevision:1,dialogRevision:1,storageRevision:2,settingsStorageRevision:1,chartRevision:2,passwordRevision:1,adminRoutesRevision:1,seoRevision:1});
+ if(path==='/api/health'&&method==='GET')return json({ready,issues,auth:'better-auth',authIndexRevision:2,dashboardVersion:23,pricingRevision:2,successRevision:2,feeCardRevision:3,roadmapRevision:1,paymentRevision:2,responsiveRevision:1,dialogRevision:1,storageRevision:2,settingsStorageRevision:1,chartRevision:2,settingsSyncRevision:1,passwordRevision:1,adminRoutesRevision:1,seoRevision:1});
  if(path.startsWith('/api/auth/'))throw new ApiError(404,'Not found');
  if(path.startsWith('/api/admin/')&&path!=='/api/admin/login'&&!req.headers.get('Cookie'))throw new ApiError(401,'Please sign in');
  if(!ready){if(path==='/api/settings'&&method==='GET')return json({ready:false,...defaults});console.warn('Setup incomplete',issues.map(i=>i.name));throw new ApiError(503,'Registration or login setup is incomplete. Check Cloudflare Secrets.')}
@@ -88,7 +88,7 @@ async function api(req:Request,env:Env){
   if(path==='/api/hero-image'&&method==='GET'){
    const sql=await ensurePhotos(env);const [pic]=await sql`SELECT encode(bytes,'hex') AS hex FROM public_site_image WHERE id='hero'`;
    if(!pic)throw new ApiError(404,'No custom image');
-   return new Response(Uint8Array.from((String(pic.hex).match(/.{2}/g)||[]).map(n=>parseInt(n,16))),{headers:{'Content-Type':'image/jpeg','Cache-Control':'public, max-age=60','X-Content-Type-Options':'nosniff'}});
+   return new Response(Uint8Array.from((String(pic.hex).match(/.{2}/g)||[]).map(n=>parseInt(n,16))),{headers:{'Content-Type':'image/jpeg','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
   }
   if(path==='/api/register'&&method==='POST')return await register(req,db,env);
   if(!path.startsWith('/api/admin/'))throw new ApiError(404,'Not found');
@@ -176,7 +176,7 @@ async function api(req:Request,env:Env){
   }
   if(path==='/api/admin/hero-image'&&method==='DELETE'){const sql=await ensurePhotos(env);await sql`DELETE FROM public_site_image WHERE id='hero'`;return json({ok:true})}
   if(path==='/api/admin/settings'&&method==='GET')return json(await getSettings(db,env));
-  if(path==='/api/admin/settings'&&method==='PUT'){let v:SiteSettings;try{v=validatedSettings(await req.json() as Record<string,unknown>)}catch(e){throw new ApiError(400,(e as Error).message)}await saveSettings(env,v);return json(v)}
+  if(path==='/api/admin/settings'&&method==='PUT'){let v:SiteSettings;try{v=validatedSettings(await req.json() as Record<string,unknown>)}catch(e){throw new ApiError(400,(e as Error).message)}const saved=await saveSettings(env,v);console.info('Website settings published');return json(saved)}
   throw new ApiError(404,'Not found');
  }finally{await client.close()}
 }
