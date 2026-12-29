@@ -1,7 +1,7 @@
 import {createOwnerAuth,ensureAuthIndexes} from './auth';
 import {MongoClient, MongoServerError, type Db, type Collection} from 'mongodb';
 import {neon} from '@neondatabase/serverless';
-import {PHOTO_LIMIT,MAX_STORAGE,statuses,defaults,validatedSettings,normalizePhone,validPhone,idPattern,type Status,type SiteSettings,type Finance,feeAt,received,regularPrice,savingsFor,studentCode,financeLocked,canFinalize} from './shared';
+import {PHOTO_LIMIT,MAX_STORAGE,statuses,defaults,validatedSettings,normalizePhone,validPhone,idPattern,type Status,type SiteSettings,type Finance,feeAt,received,regularPrice,savingsFor,studentCode,financeLocked,canFinalize,type MongoStorageMetrics,type StorageMetrics} from './shared';
 interface Env {ASSETS:Fetcher;MONGODB_URI?:string;DATABASE_URL?:string;ADMIN_EMAIL?:string;ADMIN_PASSWORD?:string;SESSION_SECRET?:string}
 type Student=Finance&{_id:string;studentCode?:string;student:string;age:string;guardian:string;mobile:string;city:string;education:string;language:string;batch:string;email:string;consent:boolean;guardianConsent:boolean;privacyVersion?:string;status:Status;createdAt:Date;updatedAt:Date};
 type SettingDoc={_id:string;value:SiteSettings};
@@ -72,7 +72,7 @@ async function api(req:Request,env:Env){
  if(method!=='GET'&&req.headers.get('Origin')!==url.origin)throw new ApiError(403,'Invalid request origin');
  env=normalizeEnv(env);
  const issues=configIssues(env),ready=issues.length===0;
- if(path==='/api/health'&&method==='GET')return json({ready,issues,auth:'better-auth',authIndexRevision:2,dashboardVersion:23,pricingRevision:2,successRevision:2,feeCardRevision:3,roadmapRevision:1,paymentRevision:2,responsiveRevision:1,dialogRevision:1});
+ if(path==='/api/health'&&method==='GET')return json({ready,issues,auth:'better-auth',authIndexRevision:2,dashboardVersion:23,pricingRevision:2,successRevision:2,feeCardRevision:3,roadmapRevision:1,paymentRevision:2,responsiveRevision:1,dialogRevision:1,storageRevision:1,passwordRevision:1,adminRoutesRevision:1});
  if(path.startsWith('/api/auth/'))throw new ApiError(404,'Not found');
  if(path.startsWith('/api/admin/')&&path!=='/api/admin/login'&&!req.headers.get('Cookie'))throw new ApiError(401,'Please sign in');
  if(!ready){if(path==='/api/settings'&&method==='GET')return json({ready:false,...defaults});console.warn('Setup incomplete',issues.map(i=>i.name));throw new ApiError(503,'Registration or login setup is incomplete. Check Cloudflare Secrets.')}
@@ -107,6 +107,16 @@ async function api(req:Request,env:Env){
   if(path==='/api/admin/logout'&&method==='POST'){const response=await ownerAuth.api.signOut({headers:req.headers,asResponse:true});response.headers.set('Cache-Control','no-store');return response}
   if(path==='/api/admin/setup'&&method==='POST'){
    try{await setup(db,env);console.info('Admin database setup completed');return json({ok:true})}catch(e){console.error('Database initialization failed',{kind:e instanceof Error?e.name:'unknown'});throw new ApiError(503,'Database initialization failed. Verify Neon DATABASE_URL and MongoDB read/write permissions.')}
+  }
+  if(path==='/api/admin/storage'&&method==='GET'){
+   const numeric=(value:unknown)=>{if(value===null||value===undefined)return null;const n=Number(value);return Number.isFinite(n)&&n>=0?n:null};
+   const mongoStats=async():Promise<MongoStorageMetrics>=>{const stats=await db.command({dbStats:1,scale:1});const dataBytes=numeric(stats.dataSize),indexBytes=numeric(stats.indexSize);if(dataBytes===null||indexBytes===null)throw Error('Storage metrics unavailable');return {dataBytes,indexBytes,allocatedBytes:numeric(stats.storageSize),collections:numeric(stats.collections),documents:numeric(stats.objects)}};
+   const photoStats=async()=>{const sql=pg(env);const [row]=await sql`SELECT COALESCE(sum(size_bytes),0)::bigint AS photo_bytes,count(*)::int AS photos FROM student_photos`;const bytes=numeric(row?.photo_bytes),count=numeric(row?.photos);if(bytes===null||count===null)throw Error('Photo storage metrics unavailable');return {bytes,count}};
+   const [mongo,studentsResult,photos]=await Promise.allSettled([mongoStats(),students(db).countDocuments(),photoStats()]);
+   if(mongo.status==='rejected')console.warn('MongoDB storage metrics unavailable');
+   if(photos.status==='rejected')console.warn('Photo storage metrics unavailable');
+   const result:StorageMetrics={mongo:mongo.status==='fulfilled'?mongo.value:null,studentRecords:studentsResult.status==='fulfilled'?studentsResult.value:null,photos:photos.status==='fulfilled'?photos.value:null,checkedAt:new Date().toISOString()};
+   return json(result);
   }
   if(path==='/api/admin/summary'&&method==='GET'){
    const s=students(db);const counts=await Promise.all([s.countDocuments(),...statuses.map(status=>s.countDocuments({status})),s.countDocuments({createdAt:{$gte:new Date(Date.now()-86400000)}})]);

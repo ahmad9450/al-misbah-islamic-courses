@@ -34,3 +34,40 @@ dialog.confirm-dialog::backdrop{background:#102e25a6;backdrop-filter:blur(4px)}
 @keyframes toast-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
 @media(max-width:480px){dialog.confirm-dialog{padding:22px}.admin-toast{inset-inline:14px;max-width:none;bottom:14px}}
 @media(prefers-reduced-motion:reduce){.admin-toast{animation:none}}
+
+/* Password visibility and database storage monitor */
+.password-group{display:grid;gap:7px}
+.password-field{position:relative;min-width:0}
+.password-field input{padding-inline-end:54px;width:100%;min-height:46px}
+.password-field #passwordVisibility{position:absolute;inset-inline-end:3px;top:3px;bottom:3px;width:44px;display:grid;place-items:center;border-radius:8px;background:transparent;color:#47665a}
+.password-field #passwordVisibility:hover{background:#edf4ee;color:#123f36}
+.password-field #passwordVisibility svg{width:21px;height:21px;pointer-events:none}
+.storage-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:18px 0 10px}
+.storage-card{padding:clamp(15px,3vw,25px)}
+.storage-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.storage-head h2{margin:0 0 4px}
+.storage-head p{font-size:13px;margin:0}
+.storage-state{font-size:12px;font-weight:650;white-space:nowrap;border-radius:99px;padding:6px 10px;background:#e2f4e7;color:#1a714b}
+.storage-state.warning{background:#fcf0ce;color:#876018}
+.storage-state.critical{background:#fae4df;color:#a33a2c}
+.storage-total{display:flex;align-items:baseline;gap:7px;flex-wrap:wrap;margin:23px 0 10px}
+.storage-total strong{font-size:clamp(26px,6vw,37px);font-weight:800;letter-spacing:-1px;color:#123f36}
+.storage-total>span,.storage-caption{font-size:13px;color:var(--muted)}
+.storage-meter{height:14px;background:#eef3ef;border-radius:8px;display:flex;overflow:hidden}
+.storage-meter i{display:block;height:100%;min-width:0;flex-shrink:0}
+.storage-meter .data-segment{background:#24835c}
+.storage-meter .index-segment{background:#d5ac58}
+.storage-caption{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:8px 0}
+.storage-caption strong{color:#123f36}
+.storage-legend{display:flex;gap:15px;flex-wrap:wrap;font-size:13px;margin:17px 0}
+.storage-legend>span{display:flex;gap:6px;align-items:center}
+.storage-legend i{width:9px;height:9px;border-radius:3px;background:#24835c}
+.storage-legend i.index{background:#d5ac58}
+.storage-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:16px 0}
+.storage-metric{background:#f5f8f5;border:1px solid var(--border);border-radius:10px;padding:12px;min-width:0}
+.storage-metric span{display:block;font-size:12px;color:var(--muted);line-height:1.4}
+.storage-metric strong{display:block;font-size:clamp(16px,3vw,22px);margin:4px 0 0;overflow-wrap:anywhere}
+.storage-note{font-size:12px;line-height:1.55;color:var(--muted);margin:15px 0 0}
+.storage-note a{font-weight:600}
+.storage-unavailable{background:#fff7e7;border:1px solid #efdfb5;color:#785519;border-radius:10px;padding:14px;margin:18px 0;font-size:14px;line-height:1.6}
+@media(max-width:740px){.storage-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.storage-head{flex-wrap:wrap;gap:8px}.storage-toolbar .btn{min-height:42px}.storage-legend{gap:10px}}

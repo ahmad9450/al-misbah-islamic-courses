@@ -55,3 +55,10 @@ export const paymentState=(s:Finance)=>s.paymentFinalizedAt?'Finalized':s.fee===
 export const financeLocked=(s:Finance)=>!!s.paymentFinalizedAt;
 export const canFinalize=(s:Finance)=>s.fee!==undefined&&due(s)===0&&!financeLocked(s);
 export const SUCCESS_STORAGE='almisbah-application-confirmation-v1';
+
+// Atlas M0 reference quota: usage is the app database's data + index bytes,
+// not compressed disk allocation or a verified cluster-wide quota.
+export const MONGO_FREE_REFERENCE_BYTES=512*1024*1024;
+export type MongoStorageMetrics={dataBytes:number;indexBytes:number;allocatedBytes:number|null;collections:number|null;documents:number|null};
+export type StorageMetrics={mongo:MongoStorageMetrics|null;studentRecords:number|null;photos:{bytes:number;count:number}|null;checkedAt:string};
+export function storageUsage(used:number,limit:number){const actual=Math.max(0,used);return {used:actual,remaining:Math.max(0,limit-actual),percent:100*actual/limit,barPercent:Math.min(100,100*actual/limit)}}

@@ -6,6 +6,7 @@ const files=await readdir('.', {withFileTypes:true});
 for(const f of files)if(f.isFile()&&/\.(webp|jpg|jpeg|png|svg|ico|css|txt|xml)$/.test(f.name)&&!f.name.startsWith('.'))await cp(f.name,'dist/'+f.name);
 await cp('journey','dist/journey',{recursive:true});
 await cp('admin/index.html','dist/admin/index.html');
+for(const route of ['overview','students','payments','website-editor','storage','login']){await mkdir('dist/admin/'+route,{recursive:true});await cp('admin/index.html','dist/admin/'+route+'/index.html');}
 await cp('admin/admin.css','dist/admin/admin.css');
 await cp('application-success','dist/application-success',{recursive:true});
 const source=await Promise.all(['src/legacy/content.ts','src/legacy/stories.ts','src/legacy/admission.ts','src/legacy/app.ts'].map(f=>readFile(f,'utf8')));
